@@ -1,0 +1,2611 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Astron AI — seu dinheiro, mais inteligente." />
+  <title>Astron AI</title>
+
+  <!-- Tailwind CDN (JIT — supports arbitrary values like text-[13px], no build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Classic React 18 via CDN (UMD globals: window.React / window.ReactDOM).
+       Deliberately NOT using ES modules / import maps here — those depend on
+       browser features that some mobile webviews handle inconsistently and
+       fail completely silently. This UMD approach is the most broadly
+       compatible way to run React from a single HTML file. -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+
+  <style>
+    html, body, #root { height: 100%; margin: 0; }
+    body { background: #0A0E1A; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="boot-error" style="display:none; position:fixed; inset:0; background:#0A0E1A; color:#F0708A; font-family:monospace; padding:24px; white-space:pre-wrap; font-size:13px; z-index:9999; overflow:auto;"></div>
+  <script>
+    // Capture phase (the `true` at the end) is required to catch failed CDN
+    // resource loads (React/Tailwind/Babel scripts), not just JS runtime
+    // errors — a blocked or failed <script src> doesn't bubble normally.
+    window.addEventListener("error", function (e) {
+      var box = document.getElementById("boot-error");
+      var root = document.getElementById("root");
+      if (!box || !root || root.hasChildNodes()) return;
+      box.style.display = "block";
+      if (e.target && (e.target.tagName === "SCRIPT" || e.target.tagName === "LINK")) {
+        box.textContent = "Não consegui carregar um recurso externo:\n\n" + (e.target.src || e.target.href) +
+          "\n\nIsso costuma acontecer quando esta página está sendo aberta sem acesso à internet " +
+          "(por exemplo, dentro de uma prévia de app). Abra este arquivo num navegador de verdade " +
+          "(Chrome, Safari) ou publique-o online para testar.";
+      } else {
+        box.textContent = "Erro ao carregar o Astron AI:\n\n" + (e.message || (e.error && e.error.stack) || String(e));
+      }
+    }, true);
+
+    // Fallback: if after 6s nothing rendered and no error fired at all
+    // (e.g. everything silently blocked), show a message instead of a blank screen.
+    setTimeout(function () {
+      var root = document.getElementById("root");
+      var box = document.getElementById("boot-error");
+      if (root && !root.hasChildNodes() && box && box.style.display !== "block") {
+        box.style.display = "block";
+        box.textContent = "O Astron AI não conseguiu carregar.\n\nEsta página depende de internet " +
+          "(para baixar React, Tailwind e o tradutor de código). Se você está vendo isso dentro de " +
+          "uma prévia de app, abra o arquivo num navegador de verdade (Chrome/Safari) ou publique-o " +
+          "online (Netlify) para testar corretamente.";
+      }
+    }, 6000);
+  </script>
+
+  <script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useMemo } = React;
+
+/* ----------------------------------------------------------------------
+   Hand-drawn icon set (replaces lucide-react, which has no CDN-friendly
+   UMD build). Same visual language: 24x24, stroke-based, currentColor —
+   so every existing <Home size={17} style={{color:"..."}}/> call below
+   keeps working exactly the same, just pointing at these instead.
+---------------------------------------------------------------------- */
+function IconBase({ size = 20, style, className, children }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style} className={className}>
+      {children}
+    </svg>
+  );
+}
+const Home = (p) => <IconBase {...p}><path d="M3 10l9-7 9 7" /><path d="M5 9v11h14V9" /></IconBase>;
+const ArrowLeftRight = (p) => <IconBase {...p}><path d="M7 4L3 8l4 4" /><path d="M3 8h17" /><path d="M17 20l4-4-4-4" /><path d="M21 16H4" /></IconBase>;
+const Target = (p) => <IconBase {...p}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></IconBase>;
+const MessageCircle = (p) => <IconBase {...p}><path d="M21 11.5a8.5 8.5 0 1 1-4-7.2L21 3l-1.3 4.2c.2.7.3 1.5.3 2.3z" /></IconBase>;
+const Plus = (p) => <IconBase {...p}><path d="M12 5v14M5 12h14" /></IconBase>;
+const TrendingUp = (p) => <IconBase {...p}><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></IconBase>;
+const TrendingDown = (p) => <IconBase {...p}><path d="M3 7l6 6 4-4 8 8" /><path d="M14 17h7v-7" /></IconBase>;
+const Sparkles = (p) => <IconBase {...p}><path d="M12 3l1.7 4.8L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.2z" /><path d="M19 15l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z" /></IconBase>;
+const Check = (p) => <IconBase {...p}><path d="M20 6L9 17l-5-5" /></IconBase>;
+const ChevronRight = (p) => <IconBase {...p}><path d="M9 6l6 6-6 6" /></IconBase>;
+const ChevronLeft = (p) => <IconBase {...p}><path d="M15 6l-6 6 6 6" /></IconBase>;
+const Send = (p) => <IconBase {...p}><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4z" /></IconBase>;
+const Loader2 = (p) => <IconBase {...p}><path d="M21 12a9 9 0 1 1-9-9" /></IconBase>;
+const PiggyBank = (p) => <IconBase {...p}><path d="M19 9.3V7a2 2 0 0 0-2-2h-1.6A5.5 5.5 0 0 0 6 8.5V9H4.5a1 1 0 0 0-1 1v2.3a1 1 0 0 0 1 1H6v1.7a2 2 0 0 0 2 2h1V19h2v-2h4v2h2v-2.3a5.5 5.5 0 0 0 2-4.2V9.3z" /><circle cx="15.2" cy="9" r=".6" fill="currentColor" /></IconBase>;
+const CreditCard = (p) => <IconBase {...p}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></IconBase>;
+const Wallet = (p) => <IconBase {...p}><path d="M20 8H6a3 3 0 0 1 0-6h12v6" /><path d="M4 8v10a2 2 0 0 0 2 2h14v-6" /><rect x="14" y="10" width="8" height="5" rx="1" /><circle cx="17.5" cy="12.5" r=".6" fill="currentColor" /></IconBase>;
+const AlertCircle = (p) => <IconBase {...p}><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16h.01" /></IconBase>;
+const ArrowRight = (p) => <IconBase {...p}><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></IconBase>;
+const BarChart3 = (p) => <IconBase {...p}><path d="M3 3v18h18" /><rect x="7" y="12" width="3" height="6" /><rect x="12" y="8" width="3" height="10" /><rect x="17" y="5" width="3" height="13" /></IconBase>;
+const Trash2 = (p) => <IconBase {...p}><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></IconBase>;
+const Calculator = (p) => <IconBase {...p}><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M8 6h8" /><path d="M8 11h.01M8 15h.01M8 19h.01M12 11h.01M12 15h.01M12 19h.01M16 11h.01" /><path d="M16 15v4" /></IconBase>;
+const Bell = (p) => <IconBase {...p}><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></IconBase>;
+const RefreshCw = (p) => <IconBase {...p}><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M3 21v-5h5" /></IconBase>;
+const Landmark = (p) => <IconBase {...p}><path d="M3 21h18" /><path d="M4 10h16" /><path d="M12 3l9 5H3z" /><path d="M6 10v8M10 10v8M14 10v8M18 10v8" /></IconBase>;
+const Pencil = (p) => <IconBase {...p}><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></IconBase>;
+
+/**
+ * Astron AI was originally built as a Claude artifact, where `window.storage`
+ * is a built-in key-value API. Outside of Claude, that API doesn't exist —
+ * this polyfill recreates the same interface using the browser's own
+ * localStorage, so every screen below keeps working completely unchanged.
+ */
+const STORAGE_PREFIX = "astron_ai:";
+window.storage = {
+  async get(key) {
+    try {
+      const raw = localStorage.getItem(STORAGE_PREFIX + key);
+      if (raw === null) return null;
+      return { key, value: raw, shared: false };
+    } catch { return null; }
+  },
+  async set(key, value) {
+    try {
+      localStorage.setItem(STORAGE_PREFIX + key, value);
+      return { key, value, shared: false };
+    } catch { return null; }
+  },
+  async delete(key) {
+    try {
+      localStorage.removeItem(STORAGE_PREFIX + key);
+      return { key, deleted: true, shared: false };
+    } catch { return null; }
+  },
+  async list(prefix = "") {
+    try {
+      const keys = Object.keys(localStorage)
+        .filter((k) => k.startsWith(STORAGE_PREFIX + prefix))
+        .map((k) => k.slice(STORAGE_PREFIX.length));
+      return { keys, shared: false };
+    } catch { return null; }
+  },
+};
+
+
+/* ----------------------------------------------------------------------
+   DESIGN TOKENS
+   bg-space   #0A0E1A   panel #121729   panel-2 #1A2036   border #262E48
+   ink        #ECEFF4   muted #8B93A7
+   gold       #D9A94C  (premium / control)
+   teal       #4FD1C5  (AI / clarity)
+   good       #5FD68C   bad #F0708A
+   Display: Space Grotesk · Body: Inter · Data: IBM Plex Mono
+---------------------------------------------------------------------- */
+
+const FONTS = `
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+input::placeholder, textarea::placeholder { color: #6B7280; opacity: 1; }
+@keyframes moneyFloat {
+  0% { transform: translateY(0) rotate(0deg); opacity: 0; }
+  12% { opacity: var(--mf-opacity, 0.35); }
+  88% { opacity: var(--mf-opacity, 0.35); }
+  100% { transform: translateY(-115vh) rotate(var(--mf-rotate, 18deg)); opacity: 0; }
+}
+`;
+
+/* Reusable floating "$" background effect — subtle, low-opacity, behind everything
+   (pointer-events-none), used across the app for a bit of premium, alive feeling
+   without ever getting in the way of reading or tapping content. */
+function MoneyParticles({ count = 24 }) {
+  const particles = useMemo(() => Array.from({ length: count }).map((_, i) => {
+    // Evenly spread across the full width (with a little jitter) instead of pure
+    // random, so there's no chance of them all clustering on one side.
+    const slot = (100 / count) * i;
+    const jitter = (Math.random() * 8) - 4;
+    return {
+      id: i,
+      left: Math.min(98, Math.max(0, slot + jitter)),
+      size: 14 + Math.round(Math.random() * 16),
+      duration: 3 + Math.round(Math.random() * 3),
+      delay: Math.round(Math.random() * 3),
+      color: i % 2 === 0 ? "#D9A94C" : "#4FD1C5",
+      opacity: 0.18 + Math.random() * 0.2,
+      rotate: Math.random() > 0.5 ? 18 : -18,
+    };
+  }), [count]);
+  return (
+    <div className="pointer-events-none fixed inset-0 overflow-hidden" style={{ zIndex: 0 }} aria-hidden="true">
+      {particles.map((p) => (
+        <span
+          key={p.id}
+          style={{
+            position: "absolute",
+            left: `${p.left}%`,
+            bottom: "-10vh",
+            fontSize: p.size,
+            fontWeight: 700,
+            fontFamily: "'Space Grotesk', sans-serif",
+            color: p.color,
+            animation: `moneyFloat ${p.duration}s linear ${p.delay}s infinite`,
+            "--mf-opacity": p.opacity,
+            "--mf-rotate": `${p.rotate}deg`,
+          }}
+        >
+          $
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const CATEGORIES = ["Alimentação","Moradia","Transporte","Saúde","Educação","Lazer","Compras","Assinaturas","Contas","Impostos","Viagens","Outros"];
+
+const TONE_COLORS = { good: "#5FD68C", bad: "#F0708A", gold: "#D9A94C", teal: "#4FD1C5" };
+
+/* Works out a bill's status label/color from its due date + paid flag.
+   Returns null for ordinary transactions that don't track a due date. */
+function billStatus(t) {
+  if (!t.vencimento) return null;
+  if (t.pago) return { label: "Pago", tone: "good" };
+  const today = new Date().toISOString().slice(0, 10);
+  if (t.vencimento < today) return { label: "Atrasada", tone: "bad" };
+  if (t.vencimento === today) return { label: "Vence hoje", tone: "gold" };
+  const days = Math.ceil((new Date(t.vencimento + "T00:00") - new Date(today + "T00:00")) / (1000 * 60 * 60 * 24));
+  return { label: `Vence em ${days} dia${days > 1 ? "s" : ""}`, tone: "teal" };
+}
+
+/* ----------------------------------------------------------------------
+   CREDIT CARD MATH — every function here is pure/deterministic so the
+   numbers shown are always consistent with the data actually stored.
+---------------------------------------------------------------------- */
+// Adds `n` months to a "YYYY-MM" label, correctly rolling over the year.
+function addMonthsLabel(label, n) {
+  const [y, m] = label.split("-").map(Number);
+  const d = new Date(y, (m - 1) + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+// Which invoice ("YYYY-MM") a purchase made on `dateStr` first lands on, given
+// the card's closing day. Purchases made after closing roll to next month's invoice.
+function invoiceMonthFor(dateStr, diaFechamento) {
+  const d = new Date(dateStr + "T00:00");
+  let month = d.getMonth();
+  let year = d.getFullYear();
+  if (d.getDate() > diaFechamento) { month += 1; if (month > 11) { month = 0; year += 1; } }
+  return `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+// Real due date (a JS Date) for a given invoice label, given closing/due days.
+function invoiceDueDate(faturaLabel, diaFechamento, diaVencimento) {
+  const [y, m] = faturaLabel.split("-").map(Number);
+  let dueMonth = m - 1;
+  let dueYear = y;
+  if (diaVencimento < diaFechamento) { dueMonth += 1; if (dueMonth > 11) { dueMonth = 0; dueYear += 1; } }
+  const lastDay = new Date(dueYear, dueMonth + 1, 0).getDate();
+  return new Date(dueYear, dueMonth, Math.min(diaVencimento, lastDay));
+}
+function monthLabelToPretty(label) {
+  const [y, m] = label.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+}
+// Turns one purchase into its individual monthly installments.
+function expandInstallments(purchase) {
+  const list = [];
+  for (let i = 0; i < purchase.parcelas; i++) {
+    list.push({ month: addMonthsLabel(purchase.primeiraFatura, i), valor: purchase.parcelaValor, numero: i + 1 });
+  }
+  return list;
+}
+// Full summary for one card: current invoice, next invoice, used/available limit.
+function cardStats(card, purchases) {
+  const cardPurchases = purchases.filter((p) => p.cardId === card.id);
+  const todayLabel = invoiceMonthFor(new Date().toISOString().slice(0, 10), card.diaFechamento);
+  const proximoLabel = addMonthsLabel(todayLabel, 1);
+  let faturaAtual = 0, proximaFatura = 0, limiteUsado = 0;
+  cardPurchases.forEach((p) => {
+    expandInstallments(p).forEach((inst) => {
+      if (inst.month === todayLabel) faturaAtual += inst.valor;
+      if (inst.month === proximoLabel) proximaFatura += inst.valor;
+      if (inst.month >= todayLabel) limiteUsado += inst.valor;
+    });
+  });
+  return {
+    faturaAtual, proximaFatura, limiteUsado,
+    disponivel: card.limite - limiteUsado,
+    vencimento: invoiceDueDate(todayLabel, card.diaFechamento, card.diaVencimento),
+    todayLabel,
+  };
+}
+
+const fmt = (v) => (v ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+/* ----------------------------------------------------------------------
+   SHARED UI ATOMS
+---------------------------------------------------------------------- */
+/* Astron's mascot: a small robot face with money-eyes, replacing the old
+   star mark everywhere the brand appears. */
+function MoneyRobot({ size = 20, style = {} }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style} aria-hidden="true">
+      <line x1="12" y1="7" x2="12" y2="4.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="12" cy="4" r="1.15" fill="currentColor" />
+      <rect x="3" y="7" width="18" height="14" rx="4.5" stroke="currentColor" strokeWidth="1.4" />
+      <rect x="1.1" y="12" width="1.7" height="4" rx="0.8" fill="currentColor" />
+      <rect x="21.2" y="12" width="1.7" height="4" rx="0.8" fill="currentColor" />
+      <text x="8.6" y="16.6" fontSize="6.2" fontWeight="700" fill="currentColor" fontFamily="'Space Grotesk', sans-serif" textAnchor="middle">$</text>
+      <text x="15.4" y="16.6" fontSize="6.2" fontWeight="700" fill="currentColor" fontFamily="'Space Grotesk', sans-serif" textAnchor="middle">$</text>
+      <path d="M9 18.6c1.1.85 4.9.85 6 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/* Simple WhatsApp-style glyph (phone handset inside a chat bubble) used for the
+   support link — not a traced brand asset, just a recognizable generic icon. */
+function WhatsAppIcon({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="12" fill="#25D366" />
+      <path
+        d="M12 6.3c-3.15 0-5.7 2.55-5.7 5.7 0 1.02.27 1.99.74 2.82L6 18l3.28-.86c.8.43 1.72.66 2.72.66 3.15 0 5.7-2.55 5.7-5.7s-2.55-5.8-5.7-5.8Zm3.32 8.1c-.14.39-.81.75-1.13.79-.29.05-.66.07-1.06-.07-.24-.08-.56-.18-.96-.36-1.7-.73-2.8-2.45-2.89-2.56-.08-.11-.7-.93-.7-1.77 0-.84.44-1.25.6-1.42.15-.18.34-.22.45-.22h.32c.11 0 .25-.04.39.29.14.33.47 1.13.5 1.21.04.09.07.19.01.3-.06.11-.09.18-.18.28-.09.1-.18.22-.26.3-.09.09-.18.18-.08.36.1.18.44.71.94 1.15.64.57 1.18.74 1.36.83.18.09.28.07.39-.04.11-.11.44-.51.56-.69.12-.18.24-.14.39-.08.16.06.99.47 1.16.55.17.09.28.13.32.2.04.08.04.43-.09.83Z"
+        fill="#fff"
+      />
+    </svg>
+  );
+}
+
+function Logo({ size = 26, textSize = 17 }) {
+  return (
+    <div className="flex items-center gap-2 select-none">
+      <div style={{ width: size, height: size }} className="relative flex items-center justify-center rounded-full">
+        <MoneyRobot size={size} style={{ color: "#D9A94C" }} />
+      </div>
+      <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: textSize }} className="font-semibold tracking-tight text-[#ECEFF4]">
+        Astron <span style={{ color: "#4FD1C5" }}>AI</span>
+      </span>
+    </div>
+  );
+}
+
+function Pill({ children, tone = "teal" }) {
+  const map = {
+    teal: { bg: "rgba(79,209,197,0.12)", fg: "#4FD1C5", bd: "rgba(79,209,197,0.35)" },
+    gold: { bg: "rgba(217,169,76,0.12)", fg: "#D9A94C", bd: "rgba(217,169,76,0.35)" },
+    good: { bg: "rgba(95,214,140,0.12)", fg: "#5FD68C", bd: "rgba(95,214,140,0.35)" },
+    bad: { bg: "rgba(240,112,138,0.12)", fg: "#F0708A", bd: "rgba(240,112,138,0.35)" },
+  }[tone];
+  return (
+    <span style={{ background: map.bg, color: map.fg, border: `1px solid ${map.bd}` }}
+      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tracking-wide uppercase">
+      {children}
+    </span>
+  );
+}
+
+function Card({ children, className = "", style = {}, onClick }) {
+  return (
+    <div
+      className={`rounded-2xl ${className}`}
+      style={{ background: "#121729", border: "1px solid #232B44", ...style }}
+      onClick={onClick}
+    >
+      {children}
+    </div>
+  );
+}
+
+function PrimaryButton({ children, onClick, className = "", type = "button", disabled }) {
+  return (
+    <button type={type} onClick={onClick} disabled={disabled}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-50 ${className}`}
+      style={{ background: "linear-gradient(135deg,#D9A94C,#C68F35)", color: "#151016", boxShadow: "0 8px 24px -8px rgba(217,169,76,0.5)" }}>
+      {children}
+    </button>
+  );
+}
+function GhostButton({ children, onClick, className = "" }) {
+  return (
+    <button onClick={onClick}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition-colors ${className}`}
+      style={{ background: "transparent", color: "#ECEFF4", border: "1px solid #2B3452" }}>
+      {children}
+    </button>
+  );
+}
+
+/* Reusable delete-confirmation modal, used anywhere a destructive action needs a
+   "tem certeza?" step (transações, metas, etc). */
+function ConfirmDialog({ open, title, message, confirmLabel = "Excluir", onConfirm, onCancel }) {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-5"
+      style={{ background: "rgba(5,7,14,0.65)", backdropFilter: "blur(3px)" }}
+      onClick={onCancel}
+    >
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl p-6" style={{ background: "#121729", border: "1px solid #262E48" }}>
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ background: "rgba(240,112,138,0.12)" }}>
+            <AlertCircle size={18} style={{ color: "#F0708A" }} />
+          </div>
+          <h3 className="text-[15px] font-semibold">{title}</h3>
+        </div>
+        <p className="mt-3 text-[13px] leading-relaxed" style={{ color: "#9AA2B8" }}>{message}</p>
+        <div className="mt-6 flex gap-3">
+          <GhostButton onClick={onCancel} className="flex-1 !py-2.5">Cancelar</GhostButton>
+          <button
+            onClick={onConfirm}
+            className="flex-1 rounded-xl py-2.5 text-sm font-semibold transition-colors active:scale-[0.98]"
+            style={{ background: "#F0708A", color: "#151016" }}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------------
+   LANDING PAGE
+---------------------------------------------------------------------- */
+/* This is a simple post-purchase welcome screen — not a marketing/sales page.
+   The person selling Astron AI is expected to build a separate sales page
+   elsewhere; this screen's only job is to welcome an already-subscribed
+   user and get them into onboarding. */
+function Landing({ onStart }) {
+  return (
+    <div style={{ background: "#0A0E1A", color: "#ECEFF4", fontFamily: "'Inter', sans-serif" }} className="flex min-h-screen flex-col">
+      <style>{FONTS}</style>
+      <MoneyParticles count={40} />
+
+      {/* NAV — logo + WhatsApp support, always visible */}
+      <header className="relative z-10 flex items-center justify-between px-5 py-4">
+        <Logo size={24} />
+        <a
+          href="https://wa.me/5594991728087?text=Ol%C3%A1%21%20%F0%9F%91%8B%20Comprei%20o%20%2AAstron%20AI%20%F0%9F%A4%96%F0%9F%92%B0%2A%20e%20preciso%20de%20ajuda%20com%20o%20produto.%0A%0A%E2%9D%93%3A%20%28Sua%20D%C3%BAvida%20Aqui%29"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold"
+          style={{ background: "rgba(37,211,102,0.12)", color: "#25D366" }}
+        >
+          <WhatsAppIcon size={16} /> Suporte
+        </a>
+      </header>
+
+      {/* WELCOME */}
+      <section className="relative z-10 flex flex-1 items-center justify-center px-5 py-10">
+        <div className="w-full max-w-md text-center">
+          <div className="inline-flex items-center justify-center" style={{ filter: "drop-shadow(0 0 14px rgba(217,169,76,0.4))" }}>
+            <MoneyRobot size={56} style={{ color: "#D9A94C" }} />
+          </div>
+          <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="mt-5 text-[30px] font-semibold leading-tight">
+            Bem-vindo(a) ao <span style={{ color: "#D9A94C" }}>Astron</span> <span style={{ color: "#4FD1C5" }}>AI</span>
+          </h1>
+          <p className="mt-3 text-[15px] leading-relaxed" style={{ color: "#9AA2B8" }}>
+            Seu assistente financeiro pessoal com IA. Vamos organizar sua vida financeira juntos — leva menos de minutos para criar sua conta.
+          </p>
+          <PrimaryButton onClick={onStart} className="mt-8 w-full">Começar <ArrowRight size={16} /></PrimaryButton>
+          <p className="mt-4 text-[12px]" style={{ color: "#63698A" }}>
+            Obrigado por confiar seu dinheiro ao <span style={{ color: "#D9A94C" }}>Astron</span> 💛
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------------
+   ONBOARDING
+---------------------------------------------------------------------- */
+function Onboarding({ onFinish, onExit }) {
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState(null);
+  const [data, setData] = useState({
+    nome: "", objetivo: "", renda: "", tipoRenda: "", despesasPrincipais: [],
+    contas: "1", cartoes: "1", temDividas: null, valorDividas: "", valorGuardado: "", metaEconomiaMensal: "",
+  });
+  const set = (k, v) => { setData((d) => ({ ...d, [k]: v })); if (error) setError(null); };
+  const toggleDespesa = (c) => { setData((d) => ({ ...d, despesasPrincipais: d.despesasPrincipais.includes(c) ? d.despesasPrincipais.filter((x) => x !== c) : [...d.despesasPrincipais, c] })); if (error) setError(null); };
+
+  const errBorder = { borderColor: "#F0708A", boxShadow: "0 0 0 1px #F0708A" };
+  const st = (invalid) => (invalid ? { ...inputStyle, ...errBorder } : inputStyle);
+
+  const steps = [
+    {
+      key: "nome", title: "Como podemos te chamar?",
+      validate: (d) => (d.nome.trim() ? null : "Digite seu nome para continuar."),
+      body: (
+        <input autoFocus value={data.nome} onChange={(e) => set("nome", e.target.value)} placeholder="Seu nome"
+          className="w-full rounded-xl px-4 py-3 text-[15px] outline-none" style={st(!!error)} />
+      )
+    },
+    {
+      key: "objetivo", title: "Qual é seu principal objetivo financeiro agora?",
+      validate: (d) => (d.objetivo ? null : "Selecione um objetivo para continuar."),
+      body: (
+        <div className="grid grid-cols-2 gap-2.5">
+          {["Organizar as finanças","Criar reserva de emergência","Quitar dívidas","Economizar para um objetivo","Investir melhor"].map((o) => (
+            <ChoiceCard key={o} active={data.objetivo === o} onClick={() => set("objetivo", o)}>{o}</ChoiceCard>
+          ))}
+        </div>
+      )
+    },
+    {
+      key: "renda", title: "Qual sua renda mensal aproximada?",
+      validate: (d) => {
+        if (d.renda === "" || Number(d.renda) <= 0) return "Informe sua renda mensal para continuar.";
+        if (!d.tipoRenda) return "Selecione se sua renda é fixa ou variável.";
+        return null;
+      },
+      body: (() => {
+        const rendaInvalid = !!error && (data.renda === "" || Number(data.renda) <= 0);
+        const tipoInvalid = !!error && !rendaInvalid && !data.tipoRenda;
+        return (
+          <div className="space-y-4">
+            <MoneyField value={data.renda} onValueChange={(v) => set("renda", v)} invalid={rendaInvalid} autoFocus size="lg" />
+            <div className="flex gap-2.5 rounded-xl p-1"
+              style={tipoInvalid ? { border: "1px solid #F0708A", boxShadow: "0 0 0 1px #F0708A", background: "rgba(240,112,138,0.06)" } : { border: "1px solid transparent" }}>
+              {["fixa","variável"].map((t) => (
+                <ChoiceCard key={t} small active={data.tipoRenda === t} onClick={() => set("tipoRenda", t)}>Renda {t}</ChoiceCard>
+              ))}
+            </div>
+          </div>
+        );
+      })()
+    },
+    {
+      key: "despesas", title: "Quais são suas principais despesas?", subtitle: "Selecione ao menos uma categoria",
+      validate: (d) => (d.despesasPrincipais.length > 0 ? null : "Selecione ao menos uma categoria para continuar."),
+      body: (
+        <div className="flex flex-wrap gap-2">
+          {CATEGORIES.map((c) => (
+            <ChoiceCard key={c} small pill active={data.despesasPrincipais.includes(c)} onClick={() => toggleDespesa(c)}>{c}</ChoiceCard>
+          ))}
+        </div>
+      )
+    },
+    {
+      key: "contas", title: "Quantas contas bancárias e cartões você usa?",
+      validate: (d) => (d.contas !== "" && d.cartoes !== "" && Number(d.contas) >= 0 && Number(d.cartoes) >= 0 ? null : "Preencha os dois campos para continuar."),
+      body: (
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="text-[12px]" style={{ color: "#8B93A7" }}>Contas bancárias</label>
+            <input type="number" min={0} value={data.contas} onChange={(e) => set("contas", e.target.value)} className="mt-1.5 w-full rounded-xl px-4 py-3 text-[15px] outline-none" style={st(!!error)} />
+          </div>
+          <div>
+            <label className="text-[12px]" style={{ color: "#8B93A7" }}>Cartões de crédito</label>
+            <input type="number" min={0} value={data.cartoes} onChange={(e) => set("cartoes", e.target.value)} className="mt-1.5 w-full rounded-xl px-4 py-3 text-[15px] outline-none" style={st(!!error)} />
+          </div>
+        </div>
+      )
+    },
+    {
+      key: "dividas", title: "Você tem dívidas hoje?",
+      validate: (d) => {
+        if (d.temDividas === null) return "Selecione uma opção para continuar.";
+        if (d.temDividas && (d.valorDividas === "" || Number(d.valorDividas) <= 0)) return "Informe o valor aproximado da dívida para continuar.";
+        return null;
+      },
+      body: (
+        <div className="space-y-4">
+          <div className="flex gap-2.5">
+            {[["Sim", true], ["Não", false]].map(([label, val]) => (
+              <ChoiceCard key={label} small active={data.temDividas === val} onClick={() => set("temDividas", val)}>{label}</ChoiceCard>
+            ))}
+          </div>
+          {data.temDividas && (
+            <MoneyField value={data.valorDividas} onValueChange={(v) => set("valorDividas", v)} invalid={!!error} size="lg" />
+          )}
+        </div>
+      )
+    },
+    {
+      key: "guardado", title: "Quanto você já tem guardado hoje?", subtitle: "(Se For Zero, Digite 0)",
+      validate: (d) => (d.valorGuardado !== "" && Number(d.valorGuardado) >= 0 ? null : "Informe um valor (pode ser 0) para continuar."),
+      body: (
+        <MoneyField value={data.valorGuardado} onValueChange={(v) => set("valorGuardado", v)} invalid={!!error} autoFocus size="lg" />
+      )
+    },
+    {
+      key: "metaEconomia", title: "Quanto você gostaria de economizar por mês?",
+      validate: (d) => (d.metaEconomiaMensal !== "" && Number(d.metaEconomiaMensal) >= 0 ? null : "Informe um valor (pode ser 0) para continuar."),
+      body: (
+        <MoneyField value={data.metaEconomiaMensal} onValueChange={(v) => set("metaEconomiaMensal", v)} invalid={!!error} autoFocus size="lg" />
+      )
+    },
+  ];
+
+  const cur = steps[step];
+  const isLast = step === steps.length - 1;
+
+  const handleNext = () => {
+    const msg = cur.validate(data);
+    if (msg) { setError(msg); return; }
+    setError(null);
+    if (cur.key === "nome" && data.nome !== data.nome.trim()) setData((d) => ({ ...d, nome: d.nome.trim() }));
+    if (isLast) onFinish({ ...data, nome: data.nome.trim() });
+    else setStep((s) => s + 1);
+  };
+
+  const handleBack = () => {
+    setError(null);
+    if (step === 0) onExit?.();
+    else setStep((s) => Math.max(0, s - 1));
+  };
+
+  return (
+    <div style={{ background: "#0A0E1A", color: "#ECEFF4", fontFamily: "'Inter', sans-serif" }} className="flex min-h-screen items-center justify-center px-5 py-10">
+      <style>{FONTS}</style>
+      <MoneyParticles count={34} />
+      <div className="relative z-10 w-full max-w-md">
+        <div className="mb-8 flex items-center justify-between">
+          <Logo size={24} />
+          <span className="text-[12px]" style={{ color: "#63698A" }}>Passo {step + 1} de {steps.length}</span>
+        </div>
+
+        <div className="mb-8 flex gap-1.5">
+          {steps.map((_, i) => (
+            <div key={i} className="h-1 flex-1 rounded-full" style={{ background: i <= step ? "#D9A94C" : "#212844" }} />
+          ))}
+        </div>
+
+        <h2 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-xl font-semibold leading-snug md:text-2xl">{cur.title}</h2>
+        {cur.subtitle && <p className="mt-1.5 text-[13px]" style={{ color: "#8B93A7" }}>{cur.subtitle}</p>}
+        <div className="mt-6">{cur.body}</div>
+        {error && (
+          <p className="mt-3 flex items-center gap-1.5 text-[12.5px] font-medium" style={{ color: "#F0708A" }}>
+            <AlertCircle size={13} /> {error}
+          </p>
+        )}
+
+        <div className="mt-9 flex items-center justify-between">
+          <button onClick={handleBack}
+            className="flex items-center gap-1 text-[13px]" style={{ color: "#ECEFF4" }}>
+            <ChevronLeft size={16} /> Voltar
+          </button>
+          <PrimaryButton onClick={handleNext}>
+            {isLast ? "Ver diagnóstico" : "Continuar"} <ChevronRight size={16} />
+          </PrimaryButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const inputStyle = { background: "#121729", border: "1px solid #262E48", color: "#ECEFF4" };
+
+/* Reusable money input: shows a fixed "R$" prefix and auto-formats thousands/decimals
+   as the user types (e.g. 100000 -> 1.000,00), just like a real Brazilian currency field.
+   `value` is kept/passed around as a plain numeric string (e.g. "1000.5") so all the
+   existing math (fmt, validation, calculations) keeps working unchanged. */
+function formatCentsBR(cents) {
+  return ((Number(cents) || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function MoneyField({ value, onValueChange, placeholder = "0,00", invalid, autoFocus, size = "md", className = "" }) {
+  // "" means the field is genuinely empty (untouched). Any other string — including "0" —
+  // is a real value the user typed, and must stay visible instead of collapsing back to blank.
+  const hasValue = value !== "" && value !== null && value !== undefined;
+  const display = hasValue ? formatCentsBR(Math.round(Number(value) * 100)) : "";
+  const handleChange = (e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, "");
+    if (digitsOnly === "") { onValueChange(""); return; }
+    const newCents = parseInt(digitsOnly, 10);
+    onValueChange(String(newCents / 100));
+  };
+  const textSize = size === "lg" ? "text-[15px]" : "text-[14px]";
+  const padY = size === "lg" ? "py-3" : "py-2.5";
+  return (
+    <div className={`relative ${className}`}>
+      <span className={`pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 ${textSize} font-medium`} style={{ color: "#8B93A7", fontFamily: "'IBM Plex Mono', monospace" }}>R$</span>
+      <input
+        type="text" inputMode="numeric" autoFocus={autoFocus} value={display} onChange={handleChange} placeholder={placeholder}
+        className={`w-full rounded-xl ${padY} pl-11 pr-4 ${textSize} outline-none`}
+        style={{ ...inputStyle, ...(invalid ? { border: "1px solid #F0708A" } : {}), fontFamily: "'IBM Plex Mono', monospace" }}
+      />
+    </div>
+  );
+}
+
+function ChoiceCard({ children, active, onClick, small, pill }) {
+  return (
+    <button onClick={onClick}
+      className={`text-left transition-colors ${pill ? "rounded-full px-3.5 py-2 text-[13px]" : small ? "flex-1 rounded-xl px-4 py-3 text-[13px]" : "rounded-xl px-4 py-3 text-[13px]"}`}
+      style={{
+        background: active ? "rgba(217,169,76,0.12)" : "#121729",
+        border: `1px solid ${active ? "#D9A94C" : "#262E48"}`,
+        color: active ? "#F0DDB0" : "#ECEFF4",
+        fontWeight: active ? 600 : 500,
+      }}>
+      {children}
+    </button>
+  );
+}
+
+/* ----------------------------------------------------------------------
+   DIAGNOSIS (shown right after onboarding)
+---------------------------------------------------------------------- */
+function computeDiagnosis(profile) {
+  const renda = Number(profile.renda) || 0;
+  const metaEcon = Number(profile.metaEconomiaMensal) || 0;
+  const despesaEstimada = renda > 0 ? Math.max(renda - metaEcon, renda * 0.7) : 0;
+  const potencial = Math.max(renda - despesaEstimada, 0);
+  const principal = profile.despesasPrincipais?.[0] || "despesas gerais";
+  return { renda, despesaEstimada, potencial, principal };
+}
+
+function healthScore({ profile, transactions, goals, cards, cardPurchases, loans, peopleDebts }) {
+  let score = 60;
+  const renda = Number(profile.renda) || 0;
+  const income = transactions.filter((t) => t.type === "receita").reduce((s, t) => s + t.valor, 0) || renda;
+  const expense = transactions.filter((t) => t.type === "despesa").reduce((s, t) => s + t.valor, 0);
+  const savingsRate = income > 0 ? (income - expense) / income : 0;
+  score += Math.round(savingsRate * 60);
+  if (profile.temDividas) score -= 10;
+  if (goals?.length) score += 6;
+
+  // Uso do cartão: quanto mais perto do limite, pior pra saúde financeira.
+  if (cards?.length) {
+    const usos = cards.map((c) => (c.limite > 0 ? cardStats(c, cardPurchases || []).limiteUsado / c.limite : 0));
+    const mediaUso = usos.reduce((s, u) => s + u, 0) / usos.length;
+    if (mediaUso >= 0.9) score -= 15;
+    else if (mediaUso >= 0.6) score -= 8;
+  }
+
+  // Empréstimo com parcela atrasada pesa mais do que só ter empréstimo em dia.
+  if (loans?.length) {
+    const temAtraso = loans.some((l) => !loanStats(l).quitado && loanStats(l).proximaParcela?.tone === "bad");
+    if (temAtraso) score -= 10;
+  }
+
+  // Dívida pendente com outra pessoa é um sinal leve, mas ainda conta.
+  if (peopleDebts?.some((d) => d.direcao === "pagar" && !d.pago)) score -= 4;
+
+  return Math.max(5, Math.min(99, score));
+}
+
+/* Generates short, factual insights straight from the user's real data — no AI call needed,
+   so it's instant and always accurate to what's actually stored. */
+function generateInsights({ profile, transactions, goals, stats, cards, cardPurchases, budgets, loans, peopleDebts }) {
+  const insights = [];
+  const despesas = transactions.filter((t) => t.type === "despesa");
+  const catTotals = {};
+  despesas.forEach((t) => { catTotals[t.categoria] = (catTotals[t.categoria] || 0) + t.valor; });
+  const sorted = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+  const totalDespesas = despesas.reduce((s, t) => s + t.valor, 0);
+
+  // Contas com vencimento pendente têm prioridade — dívida vencida ou perto de vencer
+  // é o tipo de coisa que o usuário mais precisa ver primeiro.
+  const contasAbertas = despesas.filter((t) => t.vencimento && !t.pago);
+  const atrasadas = contasAbertas.filter((t) => billStatus(t)?.tone === "bad");
+  if (atrasadas.length) {
+    const total = atrasadas.reduce((s, t) => s + t.valor, 0);
+    insights.push({ icon: AlertCircle, tone: "bad", text: `Você tem ${atrasadas.length} conta${atrasadas.length > 1 ? "s" : ""} atrasada${atrasadas.length > 1 ? "s" : ""}, somando ${fmt(total)}. Vale regularizar o quanto antes.` });
+  } else if (contasAbertas.length) {
+    const proxima = [...contasAbertas].sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0];
+    insights.push({ icon: Bell, tone: "gold", text: `Sua próxima conta a vencer é "${proxima.descricao || proxima.categoria}", de ${fmt(proxima.valor)}, em ${new Date(proxima.vencimento + "T00:00").toLocaleDateString("pt-BR")}.` });
+  }
+
+  if (budgets?.length) {
+    const withPct = budgets.map((b) => ({ ...b, gasto: budgetSpent(b.categoria, transactions), pct: b.limite > 0 ? budgetSpent(b.categoria, transactions) / b.limite : 0 }));
+    const estourado = withPct.find((b) => b.pct >= 1);
+    const quaseEstourado = withPct.filter((b) => b.pct >= 0.85 && b.pct < 1).sort((a, b) => b.pct - a.pct)[0];
+    if (estourado) {
+      insights.push({ icon: AlertCircle, tone: "bad", text: `Você estourou o orçamento de ${estourado.categoria}: ${fmt(estourado.gasto)} de ${fmt(estourado.limite)} planejados.` });
+    } else if (quaseEstourado) {
+      insights.push({ icon: Bell, tone: "gold", text: `Você já usou ${Math.round(quaseEstourado.pct * 100)}% do orçamento de ${quaseEstourado.categoria} — ${fmt(quaseEstourado.gasto)} de ${fmt(quaseEstourado.limite)}.` });
+    }
+  }
+
+  if (cards?.length) {
+    const cardTotal = cards.reduce((sum, c) => sum + cardStats(c, cardPurchases || []).faturaAtual, 0);
+    if (cardTotal > 0) {
+      const proximoCartao = [...cards].sort((a, b) => cardStats(a, cardPurchases || []).vencimento - cardStats(b, cardPurchases || []).vencimento)[0];
+      const proximoStats = cardStats(proximoCartao, cardPurchases || []);
+      insights.push({ icon: CreditCard, tone: "gold", text: `Sua fatura do ${proximoCartao.nome} está em ${fmt(proximoStats.faturaAtual)}, vencendo em ${proximoStats.vencimento.toLocaleDateString("pt-BR")}.` });
+    }
+    const estourado = cards.find((c) => cardStats(c, cardPurchases || []).disponivel < 0);
+    if (estourado) {
+      insights.push({ icon: AlertCircle, tone: "bad", text: `O limite do ${estourado.nome} está estourado. Vale rever os parcelamentos desse cartão.` });
+    }
+  }
+
+  if (loans?.length) {
+    const abertos = loans.filter((l) => !loanStats(l).quitado);
+    const atrasado = abertos.find((l) => loanStats(l).proximaParcela?.tone === "bad");
+    if (atrasado) {
+      insights.push({ icon: AlertCircle, tone: "bad", text: `A parcela do empréstimo "${atrasado.credor}" está atrasada. Vale regularizar o quanto antes.` });
+    } else if (abertos.length) {
+      const totalParcelas = abertos.reduce((s, l) => s + l.parcelaValor, 0);
+      insights.push({ icon: Landmark, tone: "teal", text: `Você tem ${abertos.length} empréstimo${abertos.length > 1 ? "s" : ""} em aberto, comprometendo ${fmt(totalParcelas)}/mês em parcelas.` });
+    }
+  }
+
+  if (peopleDebts?.length) {
+    const aReceber = peopleDebts.filter((d) => d.direcao === "receber" && !d.pago);
+    const aPagar = peopleDebts.filter((d) => d.direcao === "pagar" && !d.pago);
+    if (aReceber.length) {
+      const total = aReceber.reduce((s, d) => s + d.valor, 0);
+      insights.push({ icon: TrendingUp, tone: "good", text: `Você tem ${fmt(total)} a receber de pessoas (${aReceber.length} registro${aReceber.length > 1 ? "s" : ""} em aberto).` });
+    }
+    if (aPagar.length) {
+      const total = aPagar.reduce((s, d) => s + d.valor, 0);
+      insights.push({ icon: TrendingDown, tone: "bad", text: `Você ainda deve ${fmt(total)} pra pessoas (${aPagar.length} registro${aPagar.length > 1 ? "s" : ""} em aberto).` });
+    }
+  }
+
+  if (sorted.length) {
+    const [cat, val] = sorted[0];
+    const pct = totalDespesas > 0 ? Math.round((val / totalDespesas) * 100) : 0;
+    insights.push({ icon: TrendingDown, tone: "bad", text: `${cat} é sua maior categoria de gasto — ${pct}% de tudo que você gastou no período.` });
+  }
+
+  const assinaturas = catTotals["Assinaturas"] || 0;
+  if (assinaturas > 0) {
+    insights.push({ icon: RefreshCw, tone: "gold", text: `Suas assinaturas somam ${fmt(assinaturas)}/mês — cerca de ${fmt(assinaturas * 12)} por ano.` });
+  }
+
+  if (stats.income > 0) {
+    const savingsRate = Math.round(((stats.income - stats.expense) / stats.income) * 100);
+    if (stats.saldo >= 0) {
+      insights.push({ icon: PiggyBank, tone: "good", text: `Você guardou aproximadamente ${savingsRate}% da sua renda neste período — ${fmt(stats.saldo)}.` });
+    } else {
+      insights.push({ icon: AlertCircle, tone: "bad", text: `Suas despesas superaram as receitas em ${fmt(Math.abs(stats.saldo))} neste período. Vale revisar os gastos.` });
+    }
+  }
+
+  if (goals?.length) {
+    const proxGoal = [...goals].sort((a, b) => (b.valorAtual / b.valorObjetivo) - (a.valorAtual / a.valorObjetivo))[0];
+    const falta = Math.max(0, proxGoal.valorObjetivo - proxGoal.valorAtual);
+    const pct = Math.round((proxGoal.valorAtual / proxGoal.valorObjetivo) * 100);
+    if (falta > 0) insights.push({ icon: Target, tone: "teal", text: `Faltam ${fmt(falta)} para você atingir a meta "${proxGoal.nome}" (${pct}% concluída).` });
+    else insights.push({ icon: Check, tone: "good", text: `Você já atingiu a meta "${proxGoal.nome}"! 🎉` });
+  }
+
+  if (profile?.temDividas) {
+    insights.push({ icon: AlertCircle, tone: "bad", text: `Você registrou uma dívida de aproximadamente ${fmt(Number(profile.valorDividas) || 0)} no seu perfil. Priorizar esse pagamento pode liberar espaço no orçamento.` });
+  }
+
+  return insights.slice(0, 4);
+}
+
+function Diagnosis({ profile, transactions, goals, onContinue }) {
+  const diag = computeDiagnosis(profile);
+  const score = healthScore({ profile, transactions, goals });
+  return (
+    <div style={{ background: "#0A0E1A", color: "#ECEFF4", fontFamily: "'Inter', sans-serif" }} className="flex min-h-screen items-center justify-center px-5 py-10">
+      <style>{FONTS}</style>
+      <MoneyParticles count={34} />
+      <div className="relative z-10 w-full max-w-md">
+        <Pill tone="teal"><Sparkles size={12} /> Seu diagnóstico financeiro</Pill>
+        <h2 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="mt-4 text-2xl font-semibold leading-snug">
+          {profile.nome?.trim() ? `${profile.nome.trim()}, aqui está o seu retrato financeiro.` : "Aqui está o seu retrato financeiro."}
+        </h2>
+
+        <Card className="mt-6 p-6">
+          {diag.renda > 0 ? (
+            <>
+              <p className="text-[14px] leading-relaxed" style={{ color: "#C7CCDC" }}>
+                Você recebe aproximadamente <b style={{ color: "#ECEFF4" }}>{fmt(diag.renda)}</b> por mês. Com base no que você nos contou, estimamos gastos médios de <b style={{ color: "#ECEFF4" }}>{fmt(diag.despesaEstimada)}</b>.
+              </p>
+              <p className="mt-3 text-[14px] leading-relaxed" style={{ color: "#C7CCDC" }}>
+                Seu potencial de economia atual é de aproximadamente <b style={{ color: "#5FD68C" }}>{fmt(diag.potencial)}/mês</b>.
+              </p>
+              <p className="mt-3 text-[14px] leading-relaxed" style={{ color: "#C7CCDC" }}>
+                Sua principal área de despesa declarada é <b style={{ color: "#ECEFF4" }}>{diag.principal}</b>.
+              </p>
+            </>
+          ) : (
+            <p className="text-[14px] leading-relaxed" style={{ color: "#C7CCDC" }}>Assim que você registrar suas primeiras transações, o Astron gera um diagnóstico completo automaticamente.</p>
+          )}
+          <div className="mt-5 flex items-center gap-4 rounded-xl p-4" style={{ background: "#0E1324" }}>
+            <div className="relative flex h-14 w-14 items-center justify-center rounded-full" style={{ border: "3px solid #D9A94C" }}>
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[15px] font-semibold">{score}</span>
+            </div>
+            <div>
+              <p className="text-[13px] font-semibold">Pontuação de saúde financeira</p>
+              <p className="text-[12px]" style={{ color: "#8B93A7" }}>Vai evoluir conforme você usa o Astron.</p>
+            </div>
+          </div>
+        </Card>
+
+        <PrimaryButton onClick={onContinue} className="mt-7 w-full">Entrar no meu painel <ArrowRight size={16} /></PrimaryButton>
+      </div>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------------
+   SEED DATA — demo transactions & goals so the app feels alive
+---------------------------------------------------------------------- */
+function seedTransactions() {
+  const today = new Date();
+  const d = (offset) => { const x = new Date(today); x.setDate(x.getDate() - offset); return x.toISOString().slice(0,10); };
+  return [
+    { id: uid(), type: "receita", valor: 4800, data: d(12), categoria: "Salário", descricao: "Salário mensal" },
+    { id: uid(), type: "despesa", valor: 1400, data: d(11), categoria: "Moradia", descricao: "Aluguel" },
+    { id: uid(), type: "despesa", valor: 720, data: d(9), categoria: "Alimentação", descricao: "Supermercado + restaurantes" },
+    { id: uid(), type: "despesa", valor: 380, data: d(8), categoria: "Transporte", descricao: "Combustível + apps" },
+    { id: uid(), type: "despesa", valor: 187, data: d(6), categoria: "Assinaturas", descricao: "Streaming e apps" },
+    { id: uid(), type: "despesa", valor: 260, data: d(4), categoria: "Lazer", descricao: "Cinema e saídas" },
+    { id: uid(), type: "despesa", valor: 340, data: d(2), categoria: "Compras", descricao: "Roupas" },
+    { id: uid(), type: "receita", valor: 350, data: d(3), categoria: "Freelance", descricao: "Projeto extra" },
+    { id: uid(), type: "despesa", valor: 210, data: d(0), categoria: "Contas", descricao: "Internet", vencimento: d(-5), pago: false },
+    { id: uid(), type: "despesa", valor: 165, data: d(0), categoria: "Contas", descricao: "Energia elétrica", vencimento: d(2), pago: false },
+  ];
+}
+function seedGoals() {
+  return [
+    { id: uid(), nome: "Reserva de emergência", valorObjetivo: 15000, valorAtual: 4200, prazo: "2027-06-30" },
+    { id: uid(), nome: "Viagem de fim de ano", valorObjetivo: 6000, valorAtual: 1500, prazo: "2026-12-01" },
+  ];
+}
+
+function seedCardData() {
+  const today = new Date().toISOString().slice(0, 10);
+  const cards = [{ id: uid(), nome: "Nubank", limite: 5000, diaFechamento: 20, diaVencimento: 27 }];
+  const cardId = cards[0].id;
+  const primeiraFatura = invoiceMonthFor(today, cards[0].diaFechamento);
+  const purchases = [
+    { id: uid(), cardId, valorTotal: 1200, parcelas: 4, parcelaValor: 300, categoria: "Compras", descricao: "Notebook", dataCompra: today, primeiraFatura },
+    { id: uid(), cardId, valorTotal: 89.9, parcelas: 1, parcelaValor: 89.9, categoria: "Assinaturas", descricao: "Streaming", dataCompra: today, primeiraFatura },
+  ];
+  return { cards, purchases };
+}
+
+function seedBudgets() {
+  return [
+    { id: uid(), categoria: "Alimentação", limite: 800 },
+    { id: uid(), categoria: "Lazer", limite: 300 },
+  ];
+}
+
+// Total gasto numa categoria, somando todas as despesas registradas nela.
+function budgetSpent(categoria, transactions) {
+  return transactions.filter((t) => t.type === "despesa" && t.categoria === categoria).reduce((s, t) => s + t.valor, 0);
+}
+
+/* ----------------------------------------------------------------------
+   EMPRÉSTIMOS
+---------------------------------------------------------------------- */
+// Adds `n` months to a full date, clamping the day to the shortest month
+// involved (e.g. Jan 31 + 1 month -> Feb 28/29, never an invalid date).
+function addMonthsToDate(dateStr, n) {
+  const d = new Date(dateStr + "T00:00");
+  const base = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  return new Date(base.getFullYear(), base.getMonth(), Math.min(d.getDate(), lastDay)).toISOString().slice(0, 10);
+}
+function loanStats(loan) {
+  const parcelasRestantes = Math.max(0, loan.totalParcelas - loan.parcelasPagas);
+  const valorTotal = loan.parcelaValor * loan.totalParcelas;
+  const valorPago = loan.parcelaValor * loan.parcelasPagas;
+  const valorRestante = loan.parcelaValor * parcelasRestantes;
+  const quitado = parcelasRestantes === 0;
+  const proximaParcela = quitado ? null : billStatus({ vencimento: loan.proximoVencimento, pago: false });
+  return { parcelasRestantes, valorTotal, valorPago, valorRestante, quitado, proximaParcela, pct: loan.totalParcelas > 0 ? Math.round((loan.parcelasPagas / loan.totalParcelas) * 100) : 0 };
+}
+function seedLoans() {
+  const today = new Date().toISOString().slice(0, 10);
+  return [
+    { id: uid(), credor: "Banco XP — Empréstimo pessoal", parcelaValor: 420, totalParcelas: 12, parcelasPagas: 3, proximoVencimento: today, juros: "2,5" },
+  ];
+}
+
+/* ---- DÍVIDAS INFORMAIS COM PESSOAS (não são empréstimo bancário — sem parcelas/juros) ---- */
+function seedPeopleDebts() {
+  const today = new Date().toISOString().slice(0, 10);
+  return [
+    { id: uid(), pessoa: "Marina", valor: 150, direcao: "receber", descricao: "Rateio da viagem", data: today, pago: false },
+    { id: uid(), pessoa: "João", valor: 80, direcao: "pagar", descricao: "Almoço", data: today, pago: false },
+  ];
+}
+
+/* ----------------------------------------------------------------------
+   PREVISÃO DE FLUXO DE CAIXA + CALENDÁRIO FINANCEIRO
+   Both draw from the same underlying "upcomingEvents" list, so the numbers
+   shown on the dashboard and on the full calendar are always consistent.
+---------------------------------------------------------------------- */
+function withinDays(dateStr, days) {
+  const d = new Date(dateStr + "T00:00");
+  const limite = new Date();
+  limite.setDate(limite.getDate() + days);
+  limite.setHours(23, 59, 59, 999);
+  return d <= limite;
+}
+// Every upcoming (or overdue) money-out event the user has: unpaid bills,
+// current card invoices, and open loan installments — merged into one timeline.
+function upcomingEvents({ transactions, cards, cardPurchases, loans }) {
+  const events = [];
+  transactions.filter((t) => t.type === "despesa" && t.vencimento && !t.pago).forEach((t) => {
+    events.push({ date: t.vencimento, label: t.descricao || t.categoria, valor: t.valor, tipo: "Conta", icon: AlertCircle });
+  });
+  (cards || []).forEach((c) => {
+    const st = cardStats(c, cardPurchases || []);
+    if (st.faturaAtual > 0) {
+      events.push({ date: st.vencimento.toISOString().slice(0, 10), label: `Fatura ${c.nome}`, valor: st.faturaAtual, tipo: "Cartão", icon: CreditCard });
+    }
+  });
+  (loans || []).forEach((l) => {
+    const ls = loanStats(l);
+    if (!ls.quitado) {
+      events.push({ date: l.proximoVencimento, label: `Parcela ${l.credor}`, valor: l.parcelaValor, tipo: "Empréstimo", icon: Landmark });
+    }
+  });
+  return events.sort((a, b) => a.date.localeCompare(b.date));
+}
+// Deterministic 30-day cash flow estimate — no AI involved, just the same math
+// a person would do by hand, so the number is always traceable and correct.
+function cashFlowForecast({ transactions, cards, cardPurchases, loans, profile }) {
+  const saldoAtual = transactions.reduce((s, t) => s + (t.type === "receita" ? t.valor : -t.valor), 0);
+  const events = upcomingEvents({ transactions, cards, cardPurchases, loans }).filter((e) => withinDays(e.date, 30));
+  const totalContas = events.filter((e) => e.tipo === "Conta").reduce((s, e) => s + e.valor, 0);
+  const totalFaturas = events.filter((e) => e.tipo === "Cartão").reduce((s, e) => s + e.valor, 0);
+  const totalParcelas = events.filter((e) => e.tipo === "Empréstimo").reduce((s, e) => s + e.valor, 0);
+  const receitaEsperada = profile?.renda ? Number(profile.renda) : 0;
+  const saldoProjetado = saldoAtual + receitaEsperada - totalContas - totalFaturas - totalParcelas;
+  return { saldoAtual, receitaEsperada, totalContas, totalFaturas, totalParcelas, saldoProjetado, events };
+}
+
+/* ----------------------------------------------------------------------
+   MAIN APP SHELL
+---------------------------------------------------------------------- */
+const NAV = [
+  { key: "dashboard", label: "Início", icon: Home },
+  { key: "transacoes", label: "Transações", icon: ArrowLeftRight },
+  { key: "cartoes", label: "Cartões", icon: CreditCard },
+  { key: "metas", label: "Metas", icon: Target },
+];
+
+function AppShell({ profile, setProfile, transactions, setTransactions, goals, setGoals, cards, setCards, cardPurchases, setCardPurchases, budgets, setBudgets, loans, setLoans, peopleDebts, setPeopleDebts }) {
+  const [view, setView] = useState("dashboard");
+
+  const income = useMemo(() => transactions.filter((t) => t.type === "receita").reduce((s, t) => s + t.valor, 0), [transactions]);
+  const expense = useMemo(() => transactions.filter((t) => t.type === "despesa").reduce((s, t) => s + t.valor, 0), [transactions]);
+  const saldo = income - expense;
+  const score = healthScore({ profile, transactions, goals, cards, cardPurchases, loans, peopleDebts });
+
+  const stats = { income, expense, saldo, score };
+
+  return (
+    <div style={{ background: "#0A0E1A", color: "#ECEFF4", fontFamily: "'Inter', sans-serif" }} className="flex min-h-screen">
+      <style>{FONTS}</style>
+      <MoneyParticles count={26} />
+
+      {/* DESKTOP SIDEBAR */}
+      <aside className="relative z-10 sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between p-5 md:flex" style={{ borderRight: "1px solid #1B2138" }}>
+        <div>
+          <Logo />
+          <nav className="mt-10 space-y-1">
+            {NAV.map(({ key, label, icon: Icon }) => (
+              <button key={key} onClick={() => setView(key)}
+                className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-colors"
+                style={{ background: view === key ? "rgba(217,169,76,0.1)" : "transparent", color: view === key ? "#D9A94C" : "#9AA2B8" }}>
+                <Icon size={17} /> {label}
+              </button>
+            ))}
+          </nav>
+        </div>
+        <div className="rounded-xl p-3.5 text-[12px]" style={{ background: "#121729", border: "1px solid #232B44", color: "#8B93A7" }}>
+          Olá, <b style={{ color: "#ECEFF4" }}>{profile.nome || "por aí"}</b> 👋
+        </div>
+      </aside>
+
+      {/* MOBILE TOP BAR */}
+      <div className="fixed inset-x-0 top-0 z-30 flex items-center justify-between px-5 py-3.5 md:hidden" style={{ background: "rgba(10,14,26,0.85)", backdropFilter: "blur(10px)", borderBottom: "1px solid #1B2138" }}>
+        <div className="inline-flex items-center gap-2" style={{ filter: "drop-shadow(0 0 8px rgba(217,169,76,0.4))" }}>
+          <MoneyRobot size={30} style={{ color: "#D9A94C", flexShrink: 0 }} />
+          <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 17, lineHeight: "30px", letterSpacing: "-0.01em", textShadow: "0 0 10px rgba(217,169,76,0.35)", position: "relative", top: "3px" }} className="font-semibold text-[#ECEFF4]">
+            Astron <span style={{ color: "#4FD1C5" }}>AI</span>
+          </span>
+        </div>
+        <a
+          href="https://wa.me/5594991728087?text=Ol%C3%A1%21%20%F0%9F%91%8B%20Comprei%20o%20%2AAstron%20AI%20%F0%9F%A4%96%F0%9F%92%B0%2A%20e%20preciso%20de%20ajuda%20com%20o%20produto.%0A%0A%E2%9D%93%3A%20%28Sua%20D%C3%BAvida%20Aqui%29"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold"
+          style={{ background: "rgba(37,211,102,0.12)", color: "#25D366" }}
+        >
+          <WhatsAppIcon size={16} /> Suporte
+        </a>
+      </div>
+
+      {/* MAIN */}
+      <main className="relative z-10 min-w-0 flex-1 pb-24 pt-16 md:pb-0 md:pt-0">
+        <div className="mx-auto max-w-4xl px-5 py-6 md:py-10">
+          {view === "dashboard" && <Dashboard profile={profile} setProfile={setProfile} stats={stats} transactions={transactions} goals={goals} cards={cards} cardPurchases={cardPurchases} budgets={budgets} loans={loans} peopleDebts={peopleDebts} onGo={setView} />}
+          {view === "transacoes" && <Transacoes transactions={transactions} setTransactions={setTransactions} budgets={budgets} setBudgets={setBudgets} />}
+          {view === "cartoes" && <Cartoes cards={cards} setCards={setCards} purchases={cardPurchases} setPurchases={setCardPurchases} loans={loans} setLoans={setLoans} peopleDebts={peopleDebts} setPeopleDebts={setPeopleDebts} />}
+          {view === "metas" && <Metas goals={goals} setGoals={setGoals} profile={profile} transactions={transactions} stats={stats} cards={cards} cardPurchases={cardPurchases} budgets={budgets} loans={loans} peopleDebts={peopleDebts} />}
+          {view === "calendario" && <Calendario transactions={transactions} cards={cards} cardPurchases={cardPurchases} loans={loans} onBack={() => setView("dashboard")} />}
+        </div>
+      </main>
+
+      {/* MOBILE BOTTOM NAV */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around py-2.5 md:hidden" style={{ background: "rgba(10,14,26,0.9)", backdropFilter: "blur(10px)", borderTop: "1px solid #1B2138" }}>
+        {NAV.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => setView(key)} className="flex flex-col items-center gap-1 px-3 py-1">
+            <Icon size={19} style={{ color: view === key ? "#D9A94C" : "#63698A" }} />
+            <span className="text-[10px]" style={{ color: view === key ? "#D9A94C" : "#63698A" }}>{label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/* ---- DASHBOARD ---- */
+function StatCard({ icon: Icon, label, value, tone }) {
+  const toneColor = { good: "#5FD68C", bad: "#F0708A", gold: "#D9A94C", teal: "#4FD1C5", ink: "#ECEFF4" }[tone || "ink"];
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-2 text-[12px]" style={{ color: "#8B93A7" }}><Icon size={14} /> {label}</div>
+      <p style={{ fontFamily: "'IBM Plex Mono', monospace", color: toneColor }} className="mt-2 text-[20px] font-semibold">{fmt(value)}</p>
+    </Card>
+  );
+}
+
+function Dashboard({ profile, setProfile, stats, transactions, goals, cards, cardPurchases, budgets, loans, peopleDebts, onGo }) {
+  const disponivel = stats.saldo;
+
+  const catTotals = useMemo(() => {
+    const m = {};
+    transactions.filter((t) => t.type === "despesa").forEach((t) => { m[t.categoria] = (m[t.categoria] || 0) + t.valor; });
+    return Object.entries(m).sort((a,b) => b[1]-a[1]);
+  }, [transactions]);
+  const maxCat = catTotals[0]?.[1] || 1;
+  const insights = useMemo(() => generateInsights({ profile, transactions, goals, stats, cards, cardPurchases, budgets, loans, peopleDebts }), [profile, transactions, goals, stats, cards, cardPurchases, budgets, loans, peopleDebts]);
+  const toneColor = { good: "#5FD68C", bad: "#F0708A", gold: "#D9A94C", teal: "#4FD1C5" };
+  const forecast = useMemo(() => cashFlowForecast({ transactions, cards, cardPurchases, loans, profile }), [transactions, cards, cardPurchases, loans, profile]);
+  const proximosVencimentos = forecast.events.slice(0, 3);
+
+  // Quick inline edit for the profile fields that tend to change over time
+  // (name, income) — everything shown on the dashboard depends on these.
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({ nome: "", renda: "", tipoRenda: "" });
+  const [profileErrors, setProfileErrors] = useState({});
+  const setProfileField = (k, v) => { setProfileForm((f) => ({ ...f, [k]: v })); setProfileErrors((e) => ({ ...e, [k]: null })); };
+  const toggleProfileEdit = () => {
+    if (editingProfile) { setEditingProfile(false); return; }
+    setProfileForm({ nome: profile.nome || "", renda: profile.renda || "", tipoRenda: profile.tipoRenda || "" });
+    setProfileErrors({});
+    setEditingProfile(true);
+  };
+  const saveProfile = () => {
+    const next = {};
+    if (!profileForm.nome.trim()) next.nome = "Informe seu nome.";
+    if (profileForm.renda === "" || Number(profileForm.renda) <= 0) next.renda = "Informe sua renda mensal.";
+    if (!profileForm.tipoRenda) next.tipoRenda = "Selecione se sua renda é fixa ou variável.";
+    if (Object.keys(next).length) { setProfileErrors(next); return; }
+    setProfile((p) => ({ ...p, nome: profileForm.nome.trim(), renda: profileForm.renda, tipoRenda: profileForm.tipoRenda }));
+    setEditingProfile(false);
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-2xl font-semibold">Olá, {profile.nome || "tudo bem"} 👋</h1>
+            <button onClick={toggleProfileEdit} className="flex h-7 w-7 items-center justify-center rounded-full transition-colors" style={{ background: "#121729", border: "1px solid #232B44" }}>
+              <Pencil size={13} style={{ color: "#8B93A7" }} />
+            </button>
+          </div>
+          <p className="mt-1 text-[13px]" style={{ color: "#8B93A7" }}>Aqui está o resumo do seu mês.</p>
+        </div>
+        <Pill tone={stats.score >= 70 ? "good" : stats.score >= 45 ? "gold" : "bad"}>Saúde: {stats.score}/100</Pill>
+      </div>
+
+      {editingProfile && (
+        <Card className="mt-4 p-5">
+          <p className="text-[12px]" style={{ color: "#8B93A7" }}>Editar perfil</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Nome</label>
+              <input value={profileForm.nome} onChange={(e) => setProfileField("nome", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(profileErrors.nome ? { border: "1px solid #F0708A" } : {}) }} />
+              {profileErrors.nome && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{profileErrors.nome}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Renda mensal</label>
+              <MoneyField value={profileForm.renda} onValueChange={(v) => setProfileField("renda", v)} invalid={!!profileErrors.renda} />
+              {profileErrors.renda && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{profileErrors.renda}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Tipo de renda</label>
+              <div className="flex gap-2.5">
+                {["fixa","variável"].map((t) => (
+                  <ChoiceCard key={t} small active={profileForm.tipoRenda === t} onClick={() => setProfileField("tipoRenda", t)}>Renda {t}</ChoiceCard>
+                ))}
+              </div>
+              {profileErrors.tipoRenda && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{profileErrors.tipoRenda}</p>}
+            </div>
+          </div>
+          <PrimaryButton onClick={saveProfile} className="mt-4 w-full sm:w-auto">Salvar</PrimaryButton>
+        </Card>
+      )}
+
+      <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatCard icon={Wallet} label="Saldo atual" value={stats.saldo} tone={stats.saldo >= 0 ? "good" : "bad"} />
+        <StatCard icon={TrendingUp} label="Entradas do mês" value={stats.income} tone="teal" />
+        <StatCard icon={TrendingDown} label="Despesas do mês" value={stats.expense} tone="bad" />
+        <StatCard icon={PiggyBank} label="Disponível" value={disponivel} tone="gold" />
+      </div>
+
+      <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <Card className="p-5">
+          <h3 className="text-[14px] font-semibold">Maiores categorias de gasto</h3>
+          <div className="mt-4 space-y-3">
+            {catTotals.length === 0 && <p className="text-[13px]" style={{ color: "#63698A" }}>Nenhuma despesa registrada ainda.</p>}
+            {catTotals.slice(0,5).map(([cat, val]) => (
+              <div key={cat}>
+                <div className="flex justify-between text-[12px]"><span style={{ color: "#C7CCDC" }}>{cat}</span><span style={{ fontFamily: "'IBM Plex Mono', monospace", color: "#8B93A7" }}>{fmt(val)}</span></div>
+                <div className="mt-1 h-1.5 rounded-full" style={{ background: "#1A2036" }}>
+                  <div className="h-1.5 rounded-full" style={{ width: `${(val/maxCat)*100}%`, background: "linear-gradient(90deg,#D9A94C,#4FD1C5)" }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[14px] font-semibold">Metas</h3>
+            <button onClick={() => onGo("metas")} className="text-[12px]" style={{ color: "#4FD1C5" }}>Ver todas</button>
+          </div>
+          <div className="mt-4 space-y-4">
+            {goals.length === 0 && <p className="text-[13px]" style={{ color: "#63698A" }}>Nenhuma meta criada ainda.</p>}
+            {goals.slice(0,3).map((g) => {
+              const pct = Math.min(100, Math.round((g.valorAtual / g.valorObjetivo) * 100));
+              return (
+                <div key={g.id}>
+                  <div className="flex justify-between text-[12px]"><span>{g.nome}</span><span style={{ color: "#8B93A7" }}>{pct}%</span></div>
+                  <div className="mt-1 h-1.5 rounded-full" style={{ background: "#1A2036" }}>
+                    <div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: "#D9A94C" }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+
+      {insights.length > 0 && (
+        <Card className="mt-4 p-5">
+          <div className="flex items-center gap-2">
+            <Bell size={15} style={{ color: "#D9A94C" }} />
+            <h3 className="text-[14px] font-semibold">Alertas do Astron</h3>
+          </div>
+          <div className="mt-4 space-y-3">
+            {insights.map((ins, i) => (
+              <div key={i} className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: `${toneColor[ins.tone]}1F` }}>
+                  <ins.icon size={13} style={{ color: toneColor[ins.tone] }} />
+                </div>
+                <p className="text-[13px] leading-relaxed" style={{ color: "#C7CCDC" }}>{ins.text}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <Card className="mt-4 p-5">
+        <div className="flex items-center gap-2">
+          <BarChart3 size={15} style={{ color: "#4FD1C5" }} />
+          <h3 className="text-[14px] font-semibold">Previsão para os próximos 30 dias</h3>
+        </div>
+        <p className="mt-3 text-[11px]" style={{ color: "#63698A" }}>Saldo atual + renda esperada, menos contas, faturas e parcelas que vencem nesse período.</p>
+        <p style={{ fontFamily: "'IBM Plex Mono', monospace", color: forecast.saldoProjetado >= 0 ? "#5FD68C" : "#F0708A" }} className="mt-3 text-[26px] font-semibold">
+          {fmt(forecast.saldoProjetado)}
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-xl p-2.5" style={{ background: "#0E1324" }}>
+            <p className="text-[10px]" style={{ color: "#63698A" }}>Contas</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[13px] font-semibold">{fmt(forecast.totalContas)}</p>
+          </div>
+          <div className="rounded-xl p-2.5" style={{ background: "#0E1324" }}>
+            <p className="text-[10px]" style={{ color: "#63698A" }}>Faturas</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[13px] font-semibold">{fmt(forecast.totalFaturas)}</p>
+          </div>
+          <div className="rounded-xl p-2.5" style={{ background: "#0E1324" }}>
+            <p className="text-[10px]" style={{ color: "#63698A" }}>Empréstimos</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[13px] font-semibold">{fmt(forecast.totalParcelas)}</p>
+          </div>
+          <div className="rounded-xl p-2.5" style={{ background: "#0E1324" }}>
+            <p className="text-[10px]" style={{ color: "#63698A" }}>Renda esperada</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[13px] font-semibold">{fmt(forecast.receitaEsperada)}</p>
+          </div>
+        </div>
+      </Card>
+
+      <Card className="mt-4 p-5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[14px] font-semibold">Próximos vencimentos</h3>
+          <button onClick={() => onGo("calendario")} className="text-[12px]" style={{ color: "#4FD1C5" }}>Ver calendário</button>
+        </div>
+        <div className="mt-4 space-y-3">
+          {proximosVencimentos.length === 0 && <p className="text-[13px]" style={{ color: "#63698A" }}>Nada vencendo nos próximos 30 dias.</p>}
+          {proximosVencimentos.map((e, i) => {
+            const bs = billStatus({ vencimento: e.date, pago: false });
+            return (
+              <div key={i} className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <e.icon size={14} style={{ color: "#8B93A7" }} />
+                  <div>
+                    <p className="text-[12.5px] font-medium">{e.label}</p>
+                    <p className="text-[10.5px]" style={{ color: TONE_COLORS[bs.tone] }}>{bs.label}</p>
+                  </div>
+                </div>
+                <span style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[12.5px] font-semibold">{fmt(e.valor)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ---- TRANSAÇÕES (com aba de Orçamento) ---- */
+function Transacoes({ transactions, setTransactions, budgets, setBudgets }) {
+  const [tab, setTab] = useState("transacoes");
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-2xl font-semibold">
+          {tab === "transacoes" ? "Transações" : "Orçamento Limitado"}
+        </h1>
+      </div>
+      <div className="mt-4 flex gap-2.5">
+        <ChoiceCard small active={tab === "transacoes"} onClick={() => setTab("transacoes")}>Transações</ChoiceCard>
+        <ChoiceCard small active={tab === "orcamento"} onClick={() => setTab("orcamento")}>Orçamento Limitado</ChoiceCard>
+      </div>
+      <div className="mt-5">
+        {tab === "transacoes" && <TransacoesLista transactions={transactions} setTransactions={setTransactions} />}
+        {tab === "orcamento" && <Orcamento budgets={budgets} setBudgets={setBudgets} transactions={transactions} />}
+      </div>
+    </div>
+  );
+}
+
+function TransacoesLista({ transactions, setTransactions }) {
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ type: "despesa", valor: "", categoria: CATEGORIES[0], descricao: "", data: new Date().toISOString().slice(0,10), vencimento: "" });
+  const [errors, setErrors] = useState({});
+
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: null })); };
+  const errStyle = (k) => (errors[k] ? { border: "1px solid #F0708A" } : {});
+
+  const add = () => {
+    const next = {};
+    if (!form.valor || Number(form.valor) <= 0) next.valor = "Informe um valor válido.";
+    if (!form.data) next.data = "Informe a data.";
+    if (!form.categoria) next.categoria = "Selecione uma categoria.";
+    if (Object.keys(next).length) { setErrors(next); return; }
+    setTransactions((t) => [{ id: uid(), ...form, valor: Number(form.valor), vencimento: form.vencimento || null, pago: form.vencimento ? false : true }, ...t]);
+    setForm({ type: "despesa", valor: "", categoria: CATEGORIES[0], descricao: "", data: new Date().toISOString().slice(0,10), vencimento: "" });
+    setErrors({});
+    setShowForm(false);
+  };
+  const remove = (id) => setTransactions((t) => t.filter((x) => x.id !== id));
+  const markPaid = (id) => setTransactions((t) => t.map((x) => (x.id === id ? { ...x, pago: true } : x)));
+  const [pendingDelete, setPendingDelete] = useState(null);
+
+  const sorted = [...transactions].sort((a,b) => b.data.localeCompare(a.data));
+
+  return (
+    <div>
+      <div className="flex items-center justify-end">
+        <PrimaryButton onClick={() => setShowForm((s) => !s)} className="!px-4 !py-2.5 !text-[13px]"><Plus size={15} /> Adicionar</PrimaryButton>
+      </div>
+
+      {showForm && (
+        <Card className="mt-5 p-5">
+          <div className="flex gap-2.5">
+            {["receita","despesa"].map((t) => (
+              <ChoiceCard key={t} small active={form.type === t} onClick={() => setField("type", t)}>{t === "receita" ? "Receita" : "Despesa"}</ChoiceCard>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <MoneyField value={form.valor} onValueChange={(v) => setField("valor", v)} invalid={!!errors.valor} />
+              {errors.valor && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.valor}</p>}
+            </div>
+            <div>
+              <input type="date" value={form.data} onChange={(e) => setField("data", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...errStyle("data") }} />
+              {errors.data && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.data}</p>}
+            </div>
+            <select value={form.categoria} onChange={(e) => setField("categoria", e.target.value)}
+              className="rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...errStyle("categoria") }}>
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input placeholder="Descrição (opcional)" value={form.descricao} onChange={(e) => setField("descricao", e.target.value)}
+              className="rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle} />
+          </div>
+
+          {form.type === "despesa" && (
+            <div className="mt-3">
+              <div className="relative sm:w-1/2">
+                <input type="date" value={form.vencimento} onChange={(e) => setField("vencimento", e.target.value)}
+                  className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle} />
+                {!form.vencimento && (
+                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[14px]" style={{ background: "#121729", color: "#6B7280" }}>
+                    Vencimento (opcional)
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-[12px]" style={{ color: "#8B93A7" }}>Preencha se essa for uma conta a pagar, uma conta que ainda não foi paga.</p>
+            </div>
+          )}
+
+          <PrimaryButton onClick={add} className="mt-4 w-full sm:w-auto">Salvar transação</PrimaryButton>
+        </Card>
+      )}
+
+      <div className="mt-5 space-y-2">
+        {sorted.length === 0 && (
+          <Card className="p-8 text-center">
+            <p className="text-[14px] font-medium">Você ainda não registrou nenhuma transação.</p>
+            <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Adicionar sua primeira transação ajuda o Astron a te dar respostas melhores.</p>
+          </Card>
+        )}
+        {sorted.map((t) => {
+          const bill = billStatus(t);
+          return (
+            <Card key={t.id} className="p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: t.type === "receita" ? "rgba(95,214,140,0.12)" : "rgba(240,112,138,0.12)" }}>
+                    {t.type === "receita" ? <TrendingUp size={15} style={{ color: "#5FD68C" }} /> : <TrendingDown size={15} style={{ color: "#F0708A" }} />}
+                  </div>
+                  <div>
+                    <p className="text-[13px] font-medium">{t.descricao || t.categoria}</p>
+                    <p className="text-[11px]" style={{ color: "#63698A" }}>{t.categoria} · {new Date(t.data + "T00:00").toLocaleDateString("pt-BR")}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: t.type === "receita" ? "#5FD68C" : "#F0708A" }} className="text-[13px] font-semibold">
+                    {t.type === "receita" ? "+" : "-"}{fmt(t.valor)}
+                  </span>
+                  <button onClick={() => setPendingDelete(t.id)}><Trash2 size={14} style={{ color: "#4A5170" }} /></button>
+                </div>
+              </div>
+              {bill && (
+                <div className="mt-3 flex items-center justify-between border-t pt-3" style={{ borderColor: "#1F2740" }}>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full px-2.5 py-1 text-[11px] font-medium" style={{ background: `${TONE_COLORS[bill.tone]}1F`, color: TONE_COLORS[bill.tone] }}>
+                      {bill.label}
+                    </span>
+                    <span className="text-[11px]" style={{ color: "#63698A" }}>Vencimento: {new Date(t.vencimento + "T00:00").toLocaleDateString("pt-BR")}</span>
+                  </div>
+                  {!t.pago && (
+                    <button onClick={() => markPaid(t.id)} className="flex items-center gap-1 text-[11px] font-medium" style={{ color: "#5FD68C" }}>
+                      <Check size={13} /> Marcar como pago
+                    </button>
+                  )}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Excluir transação?"
+        message="Essa ação não pode ser desfeita. A transação será removida permanentemente do seu histórico."
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { remove(pendingDelete); setPendingDelete(null); }}
+      />
+    </div>
+  );
+}
+
+/* ---- METAS (com aba de Simulador) ---- */
+function Metas({ goals, setGoals, profile, transactions, stats, cards, cardPurchases, budgets, loans, peopleDebts }) {
+  const [tab, setTab] = useState("metas");
+  return (
+    <div>
+      {tab === "metas" && (
+        <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-2xl font-semibold">Metas</h1>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        <ChoiceCard small active={tab === "metas"} onClick={() => setTab("metas")}>Metas</ChoiceCard>
+        <ChoiceCard small active={tab === "simulador"} onClick={() => setTab("simulador")}>Simulador de Compra</ChoiceCard>
+        <ChoiceCard small active={tab === "resiliencia"} onClick={() => setTab("resiliencia")}>Simulador de Desemprego</ChoiceCard>
+      </div>
+      <div className="mt-5">
+        {tab === "metas" && <MetasLista goals={goals} setGoals={setGoals} />}
+        {tab === "simulador" && <Simulador profile={profile} transactions={transactions} goals={goals} stats={stats} cards={cards} cardPurchases={cardPurchases} budgets={budgets} loans={loans} peopleDebts={peopleDebts} />}
+        {tab === "resiliencia" && <Resiliencia goals={goals} stats={stats} />}
+      </div>
+    </div>
+  );
+}
+
+function MetasLista({ goals, setGoals }) {
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ nome: "", valorObjetivo: "", valorAtual: "", prazo: new Date().toISOString().slice(0,10) });
+  const [errors, setErrors] = useState({});
+
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: null })); };
+  const errStyle = (k) => (errors[k] ? { border: "1px solid #F0708A" } : {});
+
+  const add = () => {
+    const next = {};
+    if (!form.nome.trim()) next.nome = "Dê um nome para a meta.";
+    if (!form.valorObjetivo || Number(form.valorObjetivo) <= 0) next.valorObjetivo = "Informe o valor objetivo.";
+    if (form.valorAtual !== "" && Number(form.valorAtual) < 0) next.valorAtual = "O valor não pode ser negativo.";
+    if (Object.keys(next).length) { setErrors(next); return; }
+    setGoals((g) => [...g, { id: uid(), ...form, valorObjetivo: Number(form.valorObjetivo), valorAtual: Number(form.valorAtual || 0) }]);
+    setForm({ nome: "", valorObjetivo: "", valorAtual: "", prazo: new Date().toISOString().slice(0,10) });
+    setErrors({});
+    setShowForm(false);
+  };
+  const remove = (id) => setGoals((g) => g.filter((x) => x.id !== id));
+  const [pendingDelete, setPendingDelete] = useState(null);
+
+  const monthsUntil = (prazo) => {
+    if (!prazo) return null;
+    const now = new Date(); const end = new Date(prazo);
+    return Math.max(1, Math.round((end - now) / (1000*60*60*24*30)));
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-end">
+        <PrimaryButton onClick={() => setShowForm((s) => !s)} className="!px-4 !py-2.5 !text-[13px]"><Plus size={15} /> Nova meta</PrimaryButton>
+      </div>
+
+      {showForm && (
+        <Card className="mt-5 p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <input placeholder="Nome da meta" value={form.nome} onChange={(e) => setField("nome", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...errStyle("nome") }} />
+              {errors.nome && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.nome}</p>}
+            </div>
+            <div>
+              <MoneyField value={form.valorObjetivo} onValueChange={(v) => setField("valorObjetivo", v)} invalid={!!errors.valorObjetivo} />
+              {errors.valorObjetivo && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.valorObjetivo}</p>}
+            </div>
+            <div>
+              <MoneyField value={form.valorAtual} onValueChange={(v) => setField("valorAtual", v)} invalid={!!errors.valorAtual} />
+              {errors.valorAtual && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.valorAtual}</p>}
+            </div>
+            <div>
+              <input type="date" value={form.prazo} onChange={(e) => setField("prazo", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle} />
+            </div>
+          </div>
+          <PrimaryButton onClick={add} className="mt-4 w-full sm:w-auto">Criar meta</PrimaryButton>
+        </Card>
+      )}
+
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        {goals.length === 0 && (
+          <Card className="p-8 text-center sm:col-span-2">
+            <p className="text-[14px] font-medium">Nenhuma meta criada ainda.</p>
+            <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Metas ajudam o Astron a calcular quanto você precisa guardar por mês.</p>
+          </Card>
+        )}
+        {goals.map((g) => {
+          const pct = Math.min(100, Math.round((g.valorAtual / g.valorObjetivo) * 100));
+          const months = monthsUntil(g.prazo);
+          const monthly = months ? Math.max(0, (g.valorObjetivo - g.valorAtual) / months) : null;
+          return (
+            <Card key={g.id} className="p-5">
+              <div className="flex items-center justify-between">
+                <p className="text-[14px] font-semibold">{g.nome}</p>
+                <button onClick={() => setPendingDelete(g.id)}><Trash2 size={14} style={{ color: "#4A5170" }} /></button>
+              </div>
+              <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>{fmt(g.valorAtual)} de {fmt(g.valorObjetivo)}</p>
+              <div className="mt-3 h-2 rounded-full" style={{ background: "#1A2036" }}>
+                <div className="h-2 rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#D9A94C,#4FD1C5)" }} />
+              </div>
+              <div className="mt-3 flex items-center justify-between text-[11px]" style={{ color: "#63698A" }}>
+                <span>{pct}% concluído</span>
+                {monthly !== null && <span>Guarde {fmt(monthly)}/mês para atingir a meta</span>}
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Excluir meta?"
+        message="Essa ação não pode ser desfeita. O progresso dessa meta será removido permanentemente."
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { remove(pendingDelete); setPendingDelete(null); }}
+      />
+    </div>
+  );
+}
+
+/* ---- CARTÕES ---- */
+function dayToDateInput(day) {
+  if (!day) return "";
+  // Always reference a 31-day month (January) so any day 1-31 the user picks
+  // is a valid calendar date, regardless of what the real current month is.
+  return `${new Date().getFullYear()}-01-${String(day).padStart(2, "0")}`;
+}
+
+/* ---- CARTÕES (com aba de Empréstimos) ---- */
+function Cartoes({ cards, setCards, purchases, setPurchases, loans, setLoans, peopleDebts, setPeopleDebts }) {
+  const [tab, setTab] = useState("cartoes");
+  const titles = { cartoes: "Cartões", emprestimos: "Empréstimos", pessoas: "Dívidas com Pessoas" };
+  return (
+    <div>
+      <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-2xl font-semibold">
+        {titles[tab]}
+      </h1>
+      <div className="mt-4 flex gap-2.5">
+        <ChoiceCard small active={tab === "cartoes"} onClick={() => setTab("cartoes")}>Cartões</ChoiceCard>
+        <ChoiceCard small active={tab === "emprestimos"} onClick={() => setTab("emprestimos")}>Empréstimos</ChoiceCard>
+        <ChoiceCard small active={tab === "pessoas"} onClick={() => setTab("pessoas")}>Dívidas com Pessoas</ChoiceCard>
+      </div>
+      <div className="mt-5">
+        {tab === "cartoes" && <CartoesLista cards={cards} setCards={setCards} purchases={purchases} setPurchases={setPurchases} />}
+        {tab === "emprestimos" && <Emprestimos loans={loans} setLoans={setLoans} />}
+        {tab === "pessoas" && <DividasPessoas debts={peopleDebts} setDebts={setPeopleDebts} />}
+      </div>
+    </div>
+  );
+}
+
+function CartoesLista({ cards, setCards, purchases, setPurchases }) {
+  const [showCardForm, setShowCardForm] = useState(false);
+  const [cardForm, setCardForm] = useState({ nome: "", limite: "", diaFechamento: "", diaVencimento: "" });
+  const [cardErrors, setCardErrors] = useState({});
+  const [pendingDeleteCard, setPendingDeleteCard] = useState(null);
+
+  const [purchaseCardId, setPurchaseCardId] = useState(null);
+  const [pForm, setPForm] = useState({ valorTotal: "", parcelas: "", categoria: CATEGORIES[0], descricao: "", dataCompra: new Date().toISOString().slice(0,10) });
+  const [pErrors, setPErrors] = useState({});
+  const [pendingDeletePurchase, setPendingDeletePurchase] = useState(null);
+
+  const setCardField = (k, v) => { setCardForm((f) => ({ ...f, [k]: v })); setCardErrors((e) => ({ ...e, [k]: null })); };
+  const cardErrStyle = (k) => (cardErrors[k] ? { border: "1px solid #F0708A" } : {});
+
+  const addCard = () => {
+    const next = {};
+    if (!cardForm.nome.trim()) next.nome = "Dê um nome para o cartão.";
+    if (!cardForm.limite || Number(cardForm.limite) <= 0) next.limite = "Informe o limite do cartão.";
+    const fech = Number(cardForm.diaFechamento);
+    if (!cardForm.diaFechamento || fech < 1 || fech > 31) next.diaFechamento = "Dia de 1 a 31.";
+    const venc = Number(cardForm.diaVencimento);
+    if (!cardForm.diaVencimento || venc < 1 || venc > 31) next.diaVencimento = "Dia de 1 a 31.";
+    if (Object.keys(next).length) { setCardErrors(next); return; }
+    setCards((c) => [...c, { id: uid(), nome: cardForm.nome.trim(), limite: Number(cardForm.limite), diaFechamento: fech, diaVencimento: venc }]);
+    setCardForm({ nome: "", limite: "", diaFechamento: "", diaVencimento: "" });
+    setCardErrors({});
+    setShowCardForm(false);
+  };
+  const removeCard = (id) => {
+    setCards((c) => c.filter((x) => x.id !== id));
+    setPurchases((p) => p.filter((x) => x.cardId !== id));
+  };
+
+  const setPField = (k, v) => { setPForm((f) => ({ ...f, [k]: v })); setPErrors((e) => ({ ...e, [k]: null })); };
+
+  const addPurchase = (card) => {
+    const next = {};
+    if (!pForm.valorTotal || Number(pForm.valorTotal) <= 0) next.valorTotal = "Informe o valor da compra.";
+    if (!pForm.parcelas || Number(pForm.parcelas) <= 0) next.parcelas = "Informe em quantas parcelas (1 se for à vista).";
+    if (!pForm.dataCompra) next.dataCompra = "Informe a data da compra.";
+    if (Object.keys(next).length) { setPErrors(next); return; }
+    const parcelas = Number(pForm.parcelas);
+    const valorTotal = Number(pForm.valorTotal);
+    setPurchases((p) => [...p, {
+      id: uid(), cardId: card.id, valorTotal, parcelas, parcelaValor: valorTotal / parcelas,
+      categoria: pForm.categoria, descricao: pForm.descricao, dataCompra: pForm.dataCompra,
+      primeiraFatura: invoiceMonthFor(pForm.dataCompra, card.diaFechamento),
+    }]);
+    setPForm({ valorTotal: "", parcelas: "", categoria: CATEGORIES[0], descricao: "", dataCompra: new Date().toISOString().slice(0,10) });
+    setPErrors({});
+    setPurchaseCardId(null);
+  };
+  const removePurchase = (id) => setPurchases((p) => p.filter((x) => x.id !== id));
+
+  return (
+    <div>
+      <div className="flex items-center justify-end">
+        <PrimaryButton onClick={() => setShowCardForm((s) => !s)} className="!px-4 !py-2.5 !text-[13px]"><Plus size={15} /> Novo cartão</PrimaryButton>
+      </div>
+
+      {showCardForm && (
+        <Card className="mt-5 p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <input placeholder="Nome do cartão (ex: Nubank)" value={cardForm.nome} onChange={(e) => setCardField("nome", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...cardErrStyle("nome") }} />
+              {cardErrors.nome && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{cardErrors.nome}</p>}
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Limite do cartão</label>
+              <MoneyField value={cardForm.limite} onValueChange={(v) => setCardField("limite", v)} placeholder="0,00" invalid={!!cardErrors.limite} />
+              {cardErrors.limite && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{cardErrors.limite}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Dia de fechamento</label>
+              <input type="date" value={dayToDateInput(cardForm.diaFechamento)}
+                onChange={(e) => setCardField("diaFechamento", e.target.value ? String(Number(e.target.value.slice(8,10))) : "")}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...cardErrStyle("diaFechamento") }} />
+              {cardErrors.diaFechamento && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{cardErrors.diaFechamento}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Dia de vencimento</label>
+              <input type="date" value={dayToDateInput(cardForm.diaVencimento)}
+                onChange={(e) => setCardField("diaVencimento", e.target.value ? String(Number(e.target.value.slice(8,10))) : "")}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...cardErrStyle("diaVencimento") }} />
+              {cardErrors.diaVencimento && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{cardErrors.diaVencimento}</p>}
+            </div>
+          </div>
+          <PrimaryButton onClick={addCard} className="mt-4 w-full sm:w-auto">Salvar cartão</PrimaryButton>
+        </Card>
+      )}
+
+      <div className="mt-5 space-y-4">
+        {cards.length === 0 && (
+          <Card className="p-8 text-center">
+            <p className="text-[14px] font-medium">Você ainda não cadastrou nenhum cartão.</p>
+            <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Cadastre seu cartão pra acompanhar fatura, limite e compras parceladas.</p>
+          </Card>
+        )}
+
+        {cards.map((card) => {
+          const st = cardStats(card, purchases);
+          const cardPurchases = purchases.filter((p) => p.cardId === card.id).sort((a,b) => b.dataCompra.localeCompare(a.dataCompra));
+          const usoPct = card.limite > 0 ? Math.min(100, Math.round((st.limiteUsado / card.limite) * 100)) : 0;
+          const isFormOpen = purchaseCardId === card.id;
+          return (
+            <Card key={card.id} className="p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CreditCard size={16} style={{ color: "#D9A94C" }} />
+                  <p className="text-[14px] font-semibold">{card.nome}</p>
+                </div>
+                <button onClick={() => setPendingDeleteCard(card.id)}><Trash2 size={14} style={{ color: "#4A5170" }} /></button>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="rounded-xl p-3" style={{ background: "#0E1324" }}>
+                  <p className="text-[11px]" style={{ color: "#8B93A7" }}>Fatura atual</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="mt-1 text-[16px] font-semibold">{fmt(st.faturaAtual)}</p>
+                  <p className="mt-0.5 text-[10.5px]" style={{ color: "#63698A" }}>Vence {st.vencimento.toLocaleDateString("pt-BR")}</p>
+                </div>
+                <div className="rounded-xl p-3" style={{ background: "#0E1324" }}>
+                  <p className="text-[11px]" style={{ color: "#8B93A7" }}>Limite disponível</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace", color: st.disponivel < 0 ? "#F0708A" : "#ECEFF4" }} className="mt-1 text-[16px] font-semibold">{fmt(st.disponivel)}</p>
+                  <p className="mt-0.5 text-[10.5px]" style={{ color: "#63698A" }}>de {fmt(card.limite)}</p>
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <div className="h-1.5 rounded-full" style={{ background: "#1A2036" }}>
+                  <div className="h-1.5 rounded-full" style={{ width: `${usoPct}%`, background: usoPct >= 90 ? "#F0708A" : "linear-gradient(90deg,#D9A94C,#4FD1C5)" }} />
+                </div>
+                <p className="mt-1 text-[10.5px]" style={{ color: "#63698A" }}>{usoPct}% do limite comprometido</p>
+              </div>
+
+              {st.proximaFatura > 0 && (
+                <p className="mt-3 text-[11.5px]" style={{ color: "#8B93A7" }}>Próxima fatura ({monthLabelToPretty(addMonthsLabel(st.todayLabel,1))}): <b style={{ color: "#ECEFF4" }}>{fmt(st.proximaFatura)}</b></p>
+              )}
+
+              <GhostButton onClick={() => {
+                const opening = purchaseCardId !== card.id;
+                setPurchaseCardId(opening ? card.id : null);
+                setPErrors({});
+                if (opening) setPForm({ valorTotal: "", parcelas: "", categoria: CATEGORIES[0], descricao: "", dataCompra: new Date().toISOString().slice(0,10) });
+              }} className="mt-4 w-full !py-2.5 !text-[13px]">
+                <Plus size={14} /> Adicionar compra
+              </GhostButton>
+
+              {isFormOpen && (
+                <div className="mt-3 rounded-xl p-4" style={{ background: "#0E1324", border: "1px solid #1F2740" }}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <MoneyField value={pForm.valorTotal} onValueChange={(v) => setPField("valorTotal", v)} invalid={!!pErrors.valorTotal} />
+                      {pErrors.valorTotal && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{pErrors.valorTotal}</p>}
+                    </div>
+                    <div>
+                      <input type="number" min={1} placeholder="Parcelas" value={pForm.parcelas} onChange={(e) => setPField("parcelas", e.target.value)}
+                        className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(pErrors.parcelas ? { border: "1px solid #F0708A" } : {}), fontFamily: "'IBM Plex Mono', monospace" }} />
+                      {pErrors.parcelas && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{pErrors.parcelas}</p>}
+                    </div>
+                    <select value={pForm.categoria} onChange={(e) => setPField("categoria", e.target.value)}
+                      className="rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle}>
+                      {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                    <input placeholder="Descrição (opcional)" value={pForm.descricao} onChange={(e) => setPField("descricao", e.target.value)}
+                      className="rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle} />
+                    <div className="sm:col-span-2">
+                      <input type="date" value={pForm.dataCompra} onChange={(e) => setPField("dataCompra", e.target.value)}
+                        className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none sm:w-1/2" style={{ ...inputStyle, ...(pErrors.dataCompra ? { border: "1px solid #F0708A" } : {}) }} />
+                      {pErrors.dataCompra && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{pErrors.dataCompra}</p>}
+                    </div>
+                  </div>
+                  <PrimaryButton onClick={() => addPurchase(card)} className="mt-3 w-full sm:w-auto">Salvar compra</PrimaryButton>
+                </div>
+              )}
+
+              {cardPurchases.length > 0 && (
+                <div className="mt-4 space-y-2 border-t pt-3" style={{ borderColor: "#1F2740" }}>
+                  {cardPurchases.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between">
+                      <div>
+                        <p className="text-[12.5px] font-medium">{p.descricao || p.categoria}</p>
+                        <p className="text-[11px]" style={{ color: "#63698A" }}>
+                          {p.categoria} · {p.parcelas > 1 ? `${p.parcelas}x de ${fmt(p.parcelaValor)}` : "à vista"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: "#F0708A" }} className="text-[12.5px] font-semibold">{fmt(p.valorTotal)}</span>
+                        <button onClick={() => setPendingDeletePurchase(p.id)}><Trash2 size={13} style={{ color: "#4A5170" }} /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={!!pendingDeleteCard}
+        title="Excluir cartão?"
+        message="Essa ação não pode ser desfeita. O cartão e todas as compras lançadas nele serão removidos permanentemente."
+        onCancel={() => setPendingDeleteCard(null)}
+        onConfirm={() => { removeCard(pendingDeleteCard); setPendingDeleteCard(null); }}
+      />
+      <ConfirmDialog
+        open={!!pendingDeletePurchase}
+        title="Excluir compra?"
+        message="Essa ação não pode ser desfeita. Todas as parcelas dessa compra serão removidas."
+        onCancel={() => setPendingDeletePurchase(null)}
+        onConfirm={() => { removePurchase(pendingDeletePurchase); setPendingDeletePurchase(null); }}
+      />
+    </div>
+  );
+}
+
+/* ---- ORÇAMENTO POR CATEGORIA ---- */
+function Orcamento({ budgets, setBudgets, transactions }) {
+  const [showForm, setShowForm] = useState(false);
+  const usedCategories = budgets.map((b) => b.categoria);
+  const availableCategories = CATEGORIES.filter((c) => !usedCategories.includes(c));
+  const [form, setForm] = useState({ categoria: availableCategories[0] || "", limite: "" });
+  const [errors, setErrors] = useState({});
+  const [pendingDelete, setPendingDelete] = useState(null);
+
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: null })); };
+
+  const openForm = () => {
+    setForm({ categoria: availableCategories[0] || "", limite: "" });
+    setErrors({});
+    setShowForm(true);
+  };
+  const toggleForm = () => (showForm ? setShowForm(false) : openForm());
+
+  const add = () => {
+    const next = {};
+    if (!form.categoria) next.categoria = "Selecione uma categoria.";
+    if (!form.limite || Number(form.limite) <= 0) next.limite = "Informe o valor do orçamento.";
+    if (Object.keys(next).length) { setErrors(next); return; }
+    setBudgets((b) => [...b, { id: uid(), categoria: form.categoria, limite: Number(form.limite) }]);
+    setShowForm(false);
+  };
+  const remove = (id) => setBudgets((b) => b.filter((x) => x.id !== id));
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <p className="text-[13px]" style={{ color: "#8B93A7" }}>Defina um limite mensal por categoria.</p>
+        {availableCategories.length > 0 && (
+          <PrimaryButton onClick={toggleForm} className="!px-4 !py-2.5 !text-[13px]"><Plus size={15} /> Novo</PrimaryButton>
+        )}
+      </div>
+
+      {showForm && (
+        <Card className="mt-5 p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <select value={form.categoria} onChange={(e) => setField("categoria", e.target.value)}
+              className="rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.categoria ? { border: "1px solid #F0708A" } : {}) }}>
+              {availableCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <div>
+              <MoneyField value={form.limite} onValueChange={(v) => setField("limite", v)} invalid={!!errors.limite} />
+              {errors.limite && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.limite}</p>}
+            </div>
+          </div>
+          <PrimaryButton onClick={add} className="mt-4 w-full sm:w-auto">Salvar orçamento</PrimaryButton>
+        </Card>
+      )}
+
+      <div className="mt-5 space-y-3">
+        {budgets.length === 0 && (
+          <Card className="p-8 text-center">
+            <p className="text-[14px] font-medium">Nenhum orçamento criado ainda.</p>
+            <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Defina limites por categoria pra saber exatamente até onde pode gastar.</p>
+          </Card>
+        )}
+        {budgets.map((b) => {
+          const gasto = budgetSpent(b.categoria, transactions);
+          const pct = b.limite > 0 ? Math.min(100, Math.round((gasto / b.limite) * 100)) : 0;
+          const estourado = gasto > b.limite;
+          const barColor = estourado ? "#F0708A" : pct >= 85 ? "#D9A94C" : "#5FD68C";
+          return (
+            <Card key={b.id} className="p-5">
+              <div className="flex items-center justify-between">
+                <p className="text-[14px] font-semibold">{b.categoria}</p>
+                <button onClick={() => setPendingDelete(b.id)}><Trash2 size={14} style={{ color: "#4A5170" }} /></button>
+              </div>
+              <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>{fmt(gasto)} de {fmt(b.limite)}</p>
+              <div className="mt-3 h-2 rounded-full" style={{ background: "#1A2036" }}>
+                <div className="h-2 rounded-full" style={{ width: `${pct}%`, background: barColor }} />
+              </div>
+              <p className="mt-2 text-[11px]" style={{ color: estourado ? "#F0708A" : "#63698A" }}>
+                {estourado ? `Orçamento estourado em ${fmt(gasto - b.limite)}.` : `Restam ${fmt(b.limite - gasto)} este período.`}
+              </p>
+            </Card>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Excluir orçamento?"
+        message="Essa ação não pode ser desfeita. O limite dessa categoria será removido."
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { remove(pendingDelete); setPendingDelete(null); }}
+      />
+    </div>
+  );
+}
+
+/* ---- CALENDÁRIO FINANCEIRO ---- */
+function Calendario({ transactions, cards, cardPurchases, loans, onBack }) {
+  const events = useMemo(() => upcomingEvents({ transactions, cards, cardPurchases, loans }), [transactions, cards, cardPurchases, loans]);
+  const today = new Date().toISOString().slice(0, 10);
+  const atrasados = events.filter((e) => e.date < today);
+  const proximos = events.filter((e) => e.date >= today);
+  const tipoIconBg = { "Conta": "rgba(240,112,138,0.12)", "Cartão": "rgba(217,169,76,0.12)", "Empréstimo": "rgba(79,209,197,0.12)" };
+  const tipoIconColor = { "Conta": "#F0708A", "Cartão": "#D9A94C", "Empréstimo": "#4FD1C5" };
+
+  const Grupo = ({ titulo, itens }) => (
+    <div className="mt-5">
+      <p className="mb-2 text-[12px] font-medium uppercase tracking-wide" style={{ color: "#63698A" }}>{titulo}</p>
+      <div className="space-y-2">
+        {itens.map((e, i) => {
+          const bs = billStatus({ vencimento: e.date, pago: false });
+          return (
+            <Card key={i} className="flex items-center justify-between p-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: tipoIconBg[e.tipo] }}>
+                  <e.icon size={15} style={{ color: tipoIconColor[e.tipo] }} />
+                </div>
+                <div>
+                  <p className="text-[13px] font-medium">{e.label}</p>
+                  <p className="text-[11px]" style={{ color: "#63698A" }}>{e.tipo} · {new Date(e.date + "T00:00").toLocaleDateString("pt-BR")}</p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="text-[13px] font-semibold">{fmt(e.valor)}</p>
+                <span className="text-[10.5px] font-medium" style={{ color: TONE_COLORS[bs.tone] }}>{bs.label}</span>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <button onClick={onBack} className="mb-4 flex items-center gap-1 text-[13px]" style={{ color: "#8B93A7" }}>
+        <ChevronLeft size={16} /> Voltar
+      </button>
+      <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-2xl font-semibold">Calendário Financeiro</h1>
+      <p className="mt-1 text-[13px]" style={{ color: "#8B93A7" }}>Contas, faturas e parcelas, tudo em um só lugar.</p>
+
+      {events.length === 0 && (
+        <Card className="mt-5 p-8 text-center">
+          <p className="text-[14px] font-medium">Nada por aqui ainda.</p>
+          <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Assim que você tiver contas, faturas ou parcelas em aberto, elas aparecem aqui em ordem.</p>
+        </Card>
+      )}
+      {atrasados.length > 0 && <Grupo titulo="Atrasados" itens={atrasados} />}
+      {proximos.length > 0 && <Grupo titulo="Próximos" itens={proximos} />}
+    </div>
+  );
+}
+
+/* ---- DÍVIDAS COM PESSOAS ---- */
+function DividasPessoas({ debts, setDebts }) {
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ pessoa: "", valor: "", direcao: "receber", descricao: "", data: new Date().toISOString().slice(0,10) });
+  const [errors, setErrors] = useState({});
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [filtro, setFiltro] = useState("todos"); // todos | receber | pagar
+
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: null })); };
+
+  const openForm = () => {
+    setForm({ pessoa: "", valor: "", direcao: "receber", descricao: "", data: new Date().toISOString().slice(0,10) });
+    setErrors({});
+    setShowForm(true);
+  };
+  const toggleForm = () => (showForm ? setShowForm(false) : openForm());
+
+  const add = () => {
+    const next = {};
+    if (!form.pessoa.trim()) next.pessoa = "Informe o nome da pessoa.";
+    if (!form.valor || Number(form.valor) <= 0) next.valor = "Informe o valor.";
+    if (!form.data) next.data = "Informe a data.";
+    if (Object.keys(next).length) { setErrors(next); return; }
+    setDebts((d) => [...d, { id: uid(), pessoa: form.pessoa.trim(), valor: Number(form.valor), direcao: form.direcao, descricao: form.descricao.trim(), data: form.data, pago: false }]);
+    setShowForm(false);
+  };
+  const remove = (id) => setDebts((d) => d.filter((x) => x.id !== id));
+  const marcarPago = (id) => setDebts((d) => d.map((x) => (x.id === id ? { ...x, pago: true } : x)));
+
+  const totalReceber = debts.filter((d) => d.direcao === "receber" && !d.pago).reduce((s, d) => s + d.valor, 0);
+  const totalPagar = debts.filter((d) => d.direcao === "pagar" && !d.pago).reduce((s, d) => s + d.valor, 0);
+  const listaFiltrada = debts.filter((d) => filtro === "todos" || d.direcao === filtro).sort((a, b) => (a.pago === b.pago ? b.data.localeCompare(a.data) : a.pago ? 1 : -1));
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <p className="text-[13px]" style={{ color: "#8B93A7" }}>Quem te deve e pra quem você deve.</p>
+        <PrimaryButton onClick={toggleForm} className="!px-4 !py-2.5 !text-[13px]"><Plus size={15} /> Novo</PrimaryButton>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Card className="p-4">
+          <p className="text-[11px]" style={{ color: "#8B93A7" }}>Total a receber</p>
+          <p style={{ fontFamily: "'IBM Plex Mono', monospace", color: "#5FD68C" }} className="mt-1 text-[18px] font-semibold">{fmt(totalReceber)}</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[11px]" style={{ color: "#8B93A7" }}>Total a pagar</p>
+          <p style={{ fontFamily: "'IBM Plex Mono', monospace", color: "#F0708A" }} className="mt-1 text-[18px] font-semibold">{fmt(totalPagar)}</p>
+        </Card>
+      </div>
+
+      {showForm && (
+        <Card className="mt-4 p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2 flex gap-2.5">
+              <ChoiceCard small active={form.direcao === "receber"} onClick={() => setField("direcao", "receber")}>Receber</ChoiceCard>
+              <ChoiceCard small active={form.direcao === "pagar"} onClick={() => setField("direcao", "pagar")}>Pagar</ChoiceCard>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Nome da pessoa</label>
+              <input placeholder="Ex: Marina" value={form.pessoa} onChange={(e) => setField("pessoa", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.pessoa ? { border: "1px solid #F0708A" } : {}) }} />
+              {errors.pessoa && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.pessoa}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Valor</label>
+              <MoneyField value={form.valor} onValueChange={(v) => setField("valor", v)} invalid={!!errors.valor} />
+              {errors.valor && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.valor}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Data</label>
+              <input type="date" value={form.data} onChange={(e) => setField("data", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.data ? { border: "1px solid #F0708A" } : {}) }} />
+              {errors.data && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.data}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Motivo (opcional)</label>
+              <input placeholder="Ex: rateio da viagem" value={form.descricao} onChange={(e) => setField("descricao", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle} />
+            </div>
+          </div>
+          <PrimaryButton onClick={add} className="mt-4 w-full sm:w-auto">Salvar</PrimaryButton>
+        </Card>
+      )}
+
+      <div className="mt-4 flex gap-2">
+        <ChoiceCard small pill active={filtro === "todos"} onClick={() => setFiltro("todos")}>Todos</ChoiceCard>
+        <ChoiceCard small pill active={filtro === "receber"} onClick={() => setFiltro("receber")}>A receber</ChoiceCard>
+        <ChoiceCard small pill active={filtro === "pagar"} onClick={() => setFiltro("pagar")}>A pagar</ChoiceCard>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        {listaFiltrada.length === 0 && (
+          <Card className="p-8 text-center">
+            <p className="text-[14px] font-medium">Nada por aqui ainda.</p>
+            <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Registre quando emprestar ou pegar dinheiro emprestado de alguém, pra não esquecer.</p>
+          </Card>
+        )}
+        {listaFiltrada.map((d) => (
+          <Card key={d.id} className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: d.direcao === "receber" ? "rgba(95,214,140,0.12)" : "rgba(240,112,138,0.12)" }}>
+                  {d.direcao === "receber" ? <TrendingUp size={15} style={{ color: "#5FD68C" }} /> : <TrendingDown size={15} style={{ color: "#F0708A" }} />}
+                </div>
+                <div>
+                  <p className="text-[13px] font-medium">{d.pessoa}</p>
+                  <p className="text-[11px]" style={{ color: "#63698A" }}>
+                    {d.direcao === "receber" ? "Te deve" : "Você deve"}{d.descricao ? ` · ${d.descricao}` : ""} · {new Date(d.data + "T00:00").toLocaleDateString("pt-BR")}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: d.direcao === "receber" ? "#5FD68C" : "#F0708A" }} className="text-[13px] font-semibold">{fmt(d.valor)}</span>
+                <button onClick={() => setPendingDelete(d.id)}><Trash2 size={14} style={{ color: "#4A5170" }} /></button>
+              </div>
+            </div>
+            {d.pago ? (
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "#5FD68C" }}>
+                <Check size={12} /> {d.direcao === "receber" ? "Recebido" : "Pago"}
+              </p>
+            ) : (
+              <button onClick={() => marcarPago(d.id)} className="mt-2 flex items-center gap-1 text-[11px] font-medium" style={{ color: "#5FD68C" }}>
+                <Check size={12} /> {d.direcao === "receber" ? "Marcar como recebido" : "Marcar como pago"}
+              </button>
+            )}
+          </Card>
+        ))}
+      </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Excluir registro?"
+        message="Essa ação não pode ser desfeita."
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { remove(pendingDelete); setPendingDelete(null); }}
+      />
+    </div>
+  );
+}
+
+function Emprestimos({ loans, setLoans }) {
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ credor: "", parcelaValor: "", totalParcelas: "", parcelasPagas: "0", proximoVencimento: new Date().toISOString().slice(0,10), juros: "" });
+  const [errors, setErrors] = useState({});
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [ordem, setOrdem] = useState("juros"); // "juros" (avalanche) | "saldo" (bola de neve)
+
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: null })); };
+
+  const openForm = () => {
+    setForm({ credor: "", parcelaValor: "", totalParcelas: "", parcelasPagas: "0", proximoVencimento: new Date().toISOString().slice(0,10), juros: "" });
+    setErrors({});
+    setShowForm(true);
+  };
+  const toggleForm = () => (showForm ? setShowForm(false) : openForm());
+
+  const add = () => {
+    const next = {};
+    if (!form.credor.trim()) next.credor = "Informe o nome do banco ou credor.";
+    if (!form.parcelaValor || Number(form.parcelaValor) <= 0) next.parcelaValor = "Informe o valor da parcela.";
+    const total = Number(form.totalParcelas);
+    if (!form.totalParcelas || total < 1) next.totalParcelas = "Informe o total de parcelas.";
+    const pagas = form.parcelasPagas === "" ? NaN : Number(form.parcelasPagas);
+    if (form.parcelasPagas === "" || Number.isNaN(pagas) || pagas < 0) next.parcelasPagas = "Informe quantas parcelas já foram pagas (0 se nenhuma).";
+    else if (!next.totalParcelas && pagas > total) next.parcelasPagas = "Não pode ser maior que o total de parcelas.";
+    if (!form.proximoVencimento) next.proximoVencimento = "Informe a data da próxima parcela.";
+    if (Object.keys(next).length) { setErrors(next); return; }
+    setLoans((l) => [...l, {
+      id: uid(), credor: form.credor.trim(), parcelaValor: Number(form.parcelaValor), totalParcelas: total,
+      parcelasPagas: pagas, proximoVencimento: form.proximoVencimento, juros: form.juros.trim(),
+    }]);
+    setShowForm(false);
+  };
+  const remove = (id) => setLoans((l) => l.filter((x) => x.id !== id));
+  const marcarPaga = (loan) => setLoans((l) => l.map((x) => x.id === loan.id
+    ? { ...x, parcelasPagas: x.parcelasPagas + 1, proximoVencimento: addMonthsToDate(x.proximoVencimento, 1) }
+    : x));
+
+  const sortedLoans = [...loans].sort((a, b) => {
+    if (ordem === "saldo") return loanStats(a).valorRestante - loanStats(b).valorRestante;
+    const jurosA = parseFloat((a.juros || "0").replace(",", ".")) || 0;
+    const jurosB = parseFloat((b.juros || "0").replace(",", ".")) || 0;
+    return jurosB - jurosA;
+  });
+  const totalDevendo = loans.reduce((s, l) => s + loanStats(l).valorRestante, 0);
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <p className="text-[13px]" style={{ color: "#8B93A7" }}>Acompanhe suas dívidas e parcelas.</p>
+        <PrimaryButton onClick={toggleForm} className="!px-4 !py-2.5 !text-[13px]"><Plus size={15} /> Novo</PrimaryButton>
+      </div>
+
+      {loans.length > 0 && (
+        <Card className="mt-5 p-5">
+          <p className="text-[12px]" style={{ color: "#8B93A7" }}>Total ainda devendo</p>
+          <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="mt-1 text-[22px] font-semibold" >{fmt(totalDevendo)}</p>
+        </Card>
+      )}
+
+      {showForm && (
+        <Card className="mt-5 p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Nome do banco</label>
+              <input placeholder="Ex: Banco XP, Nubank, familiar..." value={form.credor} onChange={(e) => setField("credor", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.credor ? { border: "1px solid #F0708A" } : {}) }} />
+              {errors.credor && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.credor}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Valor da parcela</label>
+              <MoneyField value={form.parcelaValor} onValueChange={(v) => setField("parcelaValor", v)} invalid={!!errors.parcelaValor} />
+              {errors.parcelaValor && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.parcelaValor}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Total de parcelas</label>
+              <input type="number" min={1} placeholder="Ex: 12" value={form.totalParcelas} onChange={(e) => setField("totalParcelas", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.totalParcelas ? { border: "1px solid #F0708A" } : {}), fontFamily: "'IBM Plex Mono', monospace" }} />
+              {errors.totalParcelas && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.totalParcelas}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Parcelas já pagas</label>
+              <input type="number" min={0} placeholder="0 se nenhuma" value={form.parcelasPagas} onChange={(e) => setField("parcelasPagas", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.parcelasPagas ? { border: "1px solid #F0708A" } : {}), fontFamily: "'IBM Plex Mono', monospace" }} />
+              {errors.parcelasPagas && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.parcelasPagas}</p>}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Juros ao mês (opcional)</label>
+              <input type="number" min={0} step="0.1" placeholder="Ex: 2,5" value={form.juros} onChange={(e) => setField("juros", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, fontFamily: "'IBM Plex Mono', monospace" }} />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Próxima parcela</label>
+              <input type="date" value={form.proximoVencimento} onChange={(e) => setField("proximoVencimento", e.target.value)}
+                className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, ...(errors.proximoVencimento ? { border: "1px solid #F0708A" } : {}) }} />
+              {errors.proximoVencimento && <p className="mt-1 text-[11px]" style={{ color: "#F0708A" }}>{errors.proximoVencimento}</p>}
+            </div>
+          </div>
+          <PrimaryButton onClick={add} className="mt-4 w-full sm:w-auto">Salvar empréstimo</PrimaryButton>
+        </Card>
+      )}
+
+      {loans.length > 1 && (
+        <div className="mt-5 flex items-center gap-2">
+          <span className="text-[12px]" style={{ color: "#8B93A7" }}>Priorizar por:</span>
+          <ChoiceCard small active={ordem === "juros"} onClick={() => setOrdem("juros")}>Maiores juros</ChoiceCard>
+          <ChoiceCard small active={ordem === "saldo"} onClick={() => setOrdem("saldo")}>Menor saldo</ChoiceCard>
+        </div>
+      )}
+
+      <div className="mt-4 space-y-3">
+        {loans.length === 0 && (
+          <Card className="p-8 text-center">
+            <p className="text-[14px] font-medium">Nenhum empréstimo cadastrado ainda.</p>
+            <p className="mt-1 text-[12px]" style={{ color: "#8B93A7" }}>Cadastre seus empréstimos pra acompanhar parcelas e saber quanto ainda falta pagar.</p>
+          </Card>
+        )}
+        {sortedLoans.map((loan) => {
+          const st = loanStats(loan);
+          return (
+            <Card key={loan.id} className="p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Landmark size={16} style={{ color: "#D9A94C" }} />
+                  <p className="text-[14px] font-semibold">{loan.credor}</p>
+                </div>
+                <button onClick={() => setPendingDelete(loan.id)}><Trash2 size={14} style={{ color: "#4A5170" }} /></button>
+              </div>
+
+              <div className="mt-3 flex items-center gap-3 text-[12px]" style={{ color: "#8B93A7" }}>
+                <span>{loan.parcelasPagas}/{loan.totalParcelas} parcelas pagas</span>
+                {loan.juros && <Pill tone="gold">{loan.juros}% a.m.</Pill>}
+              </div>
+              <div className="mt-2 h-2 rounded-full" style={{ background: "#1A2036" }}>
+                <div className="h-2 rounded-full" style={{ width: `${st.pct}%`, background: "linear-gradient(90deg,#D9A94C,#4FD1C5)" }} />
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="rounded-xl p-3" style={{ background: "#0E1324" }}>
+                  <p className="text-[11px]" style={{ color: "#8B93A7" }}>Ainda falta pagar</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="mt-1 text-[15px] font-semibold">{fmt(st.valorRestante)}</p>
+                </div>
+                <div className="rounded-xl p-3" style={{ background: "#0E1324" }}>
+                  <p className="text-[11px]" style={{ color: "#8B93A7" }}>Parcela mensal</p>
+                  <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="mt-1 text-[15px] font-semibold">{fmt(loan.parcelaValor)}</p>
+                </div>
+              </div>
+
+              {st.quitado ? (
+                <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "#5FD68C" }}>
+                  <Check size={13} /> Empréstimo quitado 🎉
+                </p>
+              ) : (
+                <div className="mt-3 flex items-center justify-between border-t pt-3" style={{ borderColor: "#1F2740" }}>
+                  <div className="flex items-center gap-2">
+                    {st.proximaParcela && (
+                      <span className="rounded-full px-2.5 py-1 text-[11px] font-medium" style={{ background: `${TONE_COLORS[st.proximaParcela.tone]}1F`, color: TONE_COLORS[st.proximaParcela.tone] }}>
+                        {st.proximaParcela.label}
+                      </span>
+                    )}
+                    <span className="text-[11px]" style={{ color: "#63698A" }}>{new Date(loan.proximoVencimento + "T00:00").toLocaleDateString("pt-BR")}</span>
+                  </div>
+                  <button onClick={() => marcarPaga(loan)} className="flex items-center gap-1 text-[11px] font-medium" style={{ color: "#5FD68C" }}>
+                    <Check size={13} /> Marcar parcela como paga
+                  </button>
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Excluir empréstimo?"
+        message="Essa ação não pode ser desfeita. Todo o histórico desse empréstimo será removido."
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { remove(pendingDelete); setPendingDelete(null); }}
+      />
+    </div>
+  );
+}
+
+/* ---- RESILIÊNCIA FINANCEIRA (quanto tempo aguento sem renda) ---- */
+function Resiliencia({ goals, stats }) {
+  const somaMetas = goals.reduce((s, g) => s + g.valorAtual, 0);
+  const [reserva, setReserva] = useState(somaMetas > 0 ? String(somaMetas) : "");
+  const [gastoMensal, setGastoMensal] = useState(stats.expense > 0 ? String(stats.expense) : "");
+
+  const reservaNum = Number(reserva) || 0;
+  const gastoNum = Number(gastoMensal) || 0;
+  const meses = gastoNum > 0 ? reservaNum / gastoNum : null;
+  const meta3 = gastoNum * 3;
+  const meta6 = gastoNum * 6;
+
+  const corMeses = meses === null ? "#ECEFF4" : meses < 3 ? "#F0708A" : meses < 6 ? "#D9A94C" : "#5FD68C";
+
+  return (
+    <div>
+      <p className="text-[13px]" style={{ color: "#8B93A7" }}>Descubra quanto tempo seu dinheiro guardado te sustenta se você parar de receber.</p>
+
+      <Card className="mt-4 p-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Quanto você tem guardado hoje</label>
+            <MoneyField value={reserva} onValueChange={setReserva} />
+            <p className="mt-1 text-[10.5px]" style={{ color: "#63698A" }}>Já veio preenchido com o total das suas metas (mas você pode ajustar)</p>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[12px]" style={{ color: "#8B93A7" }}>Seu gasto mensal essencial</label>
+            <MoneyField value={gastoMensal} onValueChange={setGastoMensal} />
+            <p className="mt-1 text-[10.5px]" style={{ color: "#63698A" }}>Já veio com suas despesas do período — ajuste pro que é realmente essencial.</p>
+          </div>
+        </div>
+      </Card>
+
+      <Card className="mt-4 p-6 text-center">
+        {meses === null ? (
+          <p className="text-[13px]" style={{ color: "#63698A" }}>Preencha seu gasto mensal pra calcular.</p>
+        ) : (
+          <>
+            <p className="text-[12px]" style={{ color: "#8B93A7" }}>Você aguenta sem renda</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace", color: corMeses }} className="mt-1 text-[40px] font-bold">
+              {meses.toFixed(1)} <span className="text-[18px] font-medium">{meses === 1 ? "mês" : "meses"}</span>
+            </p>
+            <p className="mt-2 text-[12px]" style={{ color: "#8B93A7" }}>
+              {meses < 3 ? "Abaixo do recomendado. Vale priorizar sua reserva." : meses < 6 ? "Bom começo — o ideal são de 3 a 6 meses." : "Excelente — sua reserva está no nível recomendado ou acima."}
+            </p>
+          </>
+        )}
+      </Card>
+
+      {gastoNum > 0 && (
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Card className="p-4">
+            <p className="text-[11px]" style={{ color: "#8B93A7" }}>Reserva de 3 meses</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="mt-1 text-[15px] font-semibold">{fmt(meta3)}</p>
+            <p className="mt-1 text-[10.5px]" style={{ color: reservaNum >= meta3 ? "#5FD68C" : "#63698A" }}>
+              {reservaNum >= meta3 ? "Já atingida ✓" : `Faltam ${fmt(meta3 - reservaNum)}`}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-[11px]" style={{ color: "#8B93A7" }}>Reserva de 6 meses</p>
+            <p style={{ fontFamily: "'IBM Plex Mono', monospace" }} className="mt-1 text-[15px] font-semibold">{fmt(meta6)}</p>
+            <p className="mt-1 text-[10.5px]" style={{ color: reservaNum >= meta6 ? "#5FD68C" : "#63698A" }}>
+              {reservaNum >= meta6 ? "Já atingida ✓" : `Faltam ${fmt(meta6 - reservaNum)}`}
+            </p>
+          </Card>
+        </div>
+      )}
+      <p className="mt-3 text-center text-[10px]" style={{ color: "#4A5170" }}>Estimativa baseada nos valores que você informou — não considera renda futura nem outras fontes de dinheiro.</p>
+    </div>
+  );
+}
+
+function Simulador({ profile, transactions, goals, stats, cards, cardPurchases, budgets, loans, peopleDebts }) {
+  const [valor, setValor] = useState("");
+  const [parcelas, setParcelas] = useState("");
+  const [descricao, setDescricao] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [errMsg, setErrMsg] = useState(null);
+
+  const analisar = async () => {
+    setErrMsg(null);
+    if (!valor || Number(valor) <= 0) { setErrMsg("Informe o valor da compra."); return; }
+    if (!parcelas || Number(parcelas) <= 0) { setErrMsg("Informe em quantas vezes seria parcelado\n(1 se for à vista)."); return; }
+
+    setLoading(true);
+    setResult(null);
+    const valorNum = Number(valor);
+    const parcelasNum = Number(parcelas);
+    const parcelaMensal = valorNum / parcelasNum;
+
+    const txSummary = transactions.map((t) => `${t.data} | ${t.type} | ${t.categoria} | ${fmt(t.valor)}`).join("\n") || "Nenhuma transação registrada.";
+    const goalsSummary = goals.map((g) => `${g.nome}: ${fmt(g.valorAtual)} de ${fmt(g.valorObjetivo)}, prazo ${g.prazo || "sem prazo"}`).join("\n") || "Nenhuma meta cadastrada.";
+    const cardsSummary = (cards || []).map((c) => {
+      const st = cardStats(c, cardPurchases || []);
+      return `${c.nome}: limite disponível ${fmt(st.disponivel)} de ${fmt(c.limite)}, fatura atual ${fmt(st.faturaAtual)}`;
+    }).join("\n") || "Nenhum cartão cadastrado.";
+    const budgetsSummary = (budgets || []).map((b) => {
+      const gasto = budgetSpent(b.categoria, transactions);
+      return `${b.categoria}: ${fmt(gasto)} de ${fmt(b.limite)}`;
+    }).join("\n") || "Nenhum orçamento por categoria definido.";
+    const loansSummary = (loans || []).map((l) => {
+      const ls = loanStats(l);
+      return `${l.credor}: parcela ${fmt(l.parcelaValor)}/mês, faltam ${ls.parcelasRestantes} parcelas (${fmt(ls.valorRestante)} restantes)`;
+    }).join("\n") || "Nenhum empréstimo cadastrado.";
+    const peopleDebtsSummary = (peopleDebts || []).map((d) =>
+      `${d.pessoa}: ${d.direcao === "receber" ? "te deve" : "você deve"} ${fmt(d.valor)}${d.pago ? " (já quitado)" : ""}`
+    ).join("\n") || "Nenhuma dívida com pessoas registrada.";
+
+    const system = `Você é o Astron AI, um assistente financeiro pessoal brasileiro. O usuário está pensando em fazer uma compra e quer saber o impacto real no orçamento e nas metas dele, usando os dados reais abaixo. Responda em português do Brasil, de forma curta (máximo 4-5 frases), direta e honesta — diga claramente se a compra é tranquila, arriscada, ou vai comprometer metas/orçamento. Se a compra for parcelada, considere também o limite disponível nos cartões do usuário e as parcelas de empréstimos já comprometidas. Nunca invente números que não estão nos dados. Se faltar dado suficiente (ex: sem renda cadastrada), diga isso claramente. Você fornece informação e organização financeira, não aconselhamento financeiro profissional.
+
+RESUMO DO PERÍODO ATUAL:
+Entradas: ${fmt(stats.income)}
+Despesas: ${fmt(stats.expense)}
+Saldo/disponível: ${fmt(stats.saldo)}
+Renda mensal informada no perfil: ${profile.renda ? fmt(Number(profile.renda)) : "não informada"}
+
+TRANSAÇÕES:
+${txSummary}
+
+METAS:
+${goalsSummary}
+
+CARTÕES:
+${cardsSummary}
+
+ORÇAMENTO POR CATEGORIA:
+${budgetsSummary}
+
+EMPRÉSTIMOS:
+${loansSummary}
+
+DÍVIDAS COM PESSOAS:
+${peopleDebtsSummary}
+
+COMPRA QUE O USUÁRIO ESTÁ CONSIDERANDO:
+Item: ${descricao || "não especificado"}
+Valor total: ${fmt(valorNum)}
+Parcelas: ${parcelasNum}x de ${fmt(parcelaMensal)}
+
+Analise o impacto dessa compra no orçamento e nas metas do usuário.`;
+
+    try {
+      const resp = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 500,
+          system,
+          messages: [{ role: "user", content: "Analise o impacto dessa compra." }],
+        }),
+      });
+      const data = await resp.json();
+      const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n") || "Não consegui analisar agora. Tente novamente.";
+      setResult({ text, parcelaMensal, valorNum, parcelasNum });
+    } catch {
+      setResult({ text: "Não consegui me conectar agora. Tente novamente em alguns segundos.", parcelaMensal, valorNum, parcelasNum });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <div className="flex h-9 w-9 items-center justify-center rounded-full" style={{ background: "rgba(217,169,76,0.12)" }}><Calculator size={16} style={{ color: "#D9A94C" }} /></div>
+        <div>
+          <h1 style={{ fontFamily: "'Space Grotesk', sans-serif" }} className="text-[16px] font-semibold">Simulador de compra</h1>
+          <p className="text-[11px]" style={{ color: "#8B93A7" }}>Veja o impacto real antes de comprar algo.</p>
+        </div>
+      </div>
+
+      <Card className="mt-5 p-5">
+        <div className="space-y-3">
+          <input value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="O que você quer comprar? (opcional)"
+            className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={inputStyle} />
+          <div className="grid grid-cols-2 gap-3">
+            <MoneyField value={valor} onValueChange={setValor} />
+            <input type="number" min={1} value={parcelas} onChange={(e) => setParcelas(e.target.value)} placeholder="Parcelas"
+              className="w-full rounded-xl px-4 py-2.5 text-[14px] outline-none" style={{ ...inputStyle, fontFamily: "'IBM Plex Mono', monospace" }} />
+          </div>
+          {errMsg && (
+            <p className="flex items-start gap-1.5 text-[12.5px] font-medium" style={{ color: "#F0708A", whiteSpace: "pre-line" }}>
+              <AlertCircle size={13} className="mt-0.5 shrink-0" /> {errMsg}
+            </p>
+          )}
+          <PrimaryButton onClick={analisar} disabled={loading} className="w-full">
+            {loading ? <><Loader2 size={15} className="animate-spin" /> Analisando...</> : <>Analisar impacto <ArrowRight size={15} /></>}
+          </PrimaryButton>
+        </div>
+      </Card>
+
+      {result && (
+        <Card className="mt-4 p-5">
+          <div className="flex items-center justify-between text-[12px]" style={{ color: "#8B93A7" }}>
+            <span>Parcela mensal estimada</span>
+            <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: "#ECEFF4" }} className="font-semibold">{fmt(result.parcelaMensal)}</span>
+          </div>
+          <div className="mt-4 rounded-xl p-4 text-[13.5px] leading-relaxed" style={{ background: "rgba(79,209,197,0.08)", border: "1px solid rgba(79,209,197,0.2)", color: "#ECEFF4" }}>
+            {result.text}
+          </div>
+        </Card>
+      )}
+      <p className="mt-3 text-center text-[10px]" style={{ color: "#4A5170" }}>O Astron AI fornece informação e organização financeira, não substitui aconselhamento profissional.</p>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------------
+   ROOT APP — routing between landing / onboarding / diagnosis / app
+---------------------------------------------------------------------- */
+function AstronAI() {
+  const [stage, setStage] = useState("boot"); // boot | landing | onboarding | diagnosis | app
+  const [profile, setProfile] = useState(null);
+  const [transactions, setTransactions] = useState(seedTransactions());
+  const [goals, setGoals] = useState(seedGoals());
+  const [cardSeed] = useState(seedCardData);
+  const [cards, setCards] = useState(cardSeed.cards);
+  const [cardPurchases, setCardPurchases] = useState(cardSeed.purchases);
+  const [budgets, setBudgets] = useState(seedBudgets);
+  const [loans, setLoans] = useState(seedLoans);
+  const [peopleDebts, setPeopleDebts] = useState(seedPeopleDebts);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await window.storage.get("astron:profile", false);
+        if (saved?.value) {
+          setProfile(JSON.parse(saved.value));
+          const tx = await window.storage.get("astron:transactions", false).catch(() => null);
+          const gl = await window.storage.get("astron:goals", false).catch(() => null);
+          const cd = await window.storage.get("astron:cards", false).catch(() => null);
+          const cp = await window.storage.get("astron:cardPurchases", false).catch(() => null);
+          const bg = await window.storage.get("astron:budgets", false).catch(() => null);
+          const ln = await window.storage.get("astron:loans", false).catch(() => null);
+          const pd = await window.storage.get("astron:peopleDebts", false).catch(() => null);
+          if (tx?.value) setTransactions(JSON.parse(tx.value));
+          if (gl?.value) setGoals(JSON.parse(gl.value));
+          if (cd?.value) setCards(JSON.parse(cd.value));
+          if (cp?.value) setCardPurchases(JSON.parse(cp.value));
+          if (bg?.value) setBudgets(JSON.parse(bg.value));
+          if (ln?.value) setLoans(JSON.parse(ln.value));
+          if (pd?.value) setPeopleDebts(JSON.parse(pd.value));
+          setStage("app");
+        } else {
+          setStage("landing");
+        }
+      } catch {
+        setStage("landing");
+      }
+    })();
+  }, []);
+
+  useEffect(() => { if (profile) window.storage.set("astron:profile", JSON.stringify(profile), false).catch(() => {}); }, [profile]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:transactions", JSON.stringify(transactions), false).catch(() => {}); }, [transactions, stage]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:goals", JSON.stringify(goals), false).catch(() => {}); }, [goals, stage]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:cards", JSON.stringify(cards), false).catch(() => {}); }, [cards, stage]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:cardPurchases", JSON.stringify(cardPurchases), false).catch(() => {}); }, [cardPurchases, stage]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:budgets", JSON.stringify(budgets), false).catch(() => {}); }, [budgets, stage]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:loans", JSON.stringify(loans), false).catch(() => {}); }, [loans, stage]);
+  useEffect(() => { if (stage === "app") window.storage.set("astron:peopleDebts", JSON.stringify(peopleDebts), false).catch(() => {}); }, [peopleDebts, stage]);
+
+  if (stage === "boot") {
+    return <div style={{ background: "#0A0E1A" }} className="flex min-h-screen items-center justify-center"><Loader2 className="animate-spin" style={{ color: "#D9A94C" }} /></div>;
+  }
+  if (stage === "landing") return <Landing onStart={() => setStage("onboarding")} />;
+  if (stage === "onboarding") return <Onboarding onFinish={(data) => { setProfile(data); setStage("diagnosis"); }} onExit={() => setStage("landing")} />;
+  if (stage === "diagnosis") return <Diagnosis profile={profile} transactions={transactions} goals={goals} onContinue={() => setStage("app")} />;
+  return (
+    <AppShell
+      profile={profile} setProfile={setProfile}
+      transactions={transactions} setTransactions={setTransactions}
+      goals={goals} setGoals={setGoals}
+      cards={cards} setCards={setCards}
+      cardPurchases={cardPurchases} setCardPurchases={setCardPurchases}
+      budgets={budgets} setBudgets={setBudgets}
+      loans={loans} setLoans={setLoans}
+      peopleDebts={peopleDebts} setPeopleDebts={setPeopleDebts}
+    />
+  );
+}
+
+try {
+  const root = ReactDOM.createRoot(document.getElementById("root"));
+  root.render(<AstronAI />);
+} catch (err) {
+  const box = document.getElementById("boot-error");
+  box.style.display = "block";
+  box.textContent = "Erro ao iniciar o Astron AI:\n\n" + (err && err.stack ? err.stack : String(err));
+}
+  </script>
+</body>
+</html>
